@@ -16,18 +16,18 @@ import sys
 import time
 import traceback
 import urllib.parse
-import urllib.request
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import psycopg
-from fast_flights import FlightQuery, Passengers, create_query, get_flights
+from fast_flights import FlightQuery, Passengers, create_query
+from playwright.sync_api import BrowserContext, Page, sync_playwright
 from psycopg.rows import dict_row
 
 WORKER_REGION = "github-actions"
-SOURCE_LAYER = "fast_flights_v3"
+SOURCE_LAYER = "playwright_gf"
 MAX_RANK = 3
 JITTER_MIN_SEC = 3.0
 JITTER_MAX_SEC = 5.5
@@ -335,9 +335,23 @@ def backoff_interval_hours(consecutive_fails: int) -> int:
     return min(24, 2 ** min(consecutive_fails, 4))
 
 
-def build_flights_url(query: Any, currency: str = "INR") -> str | None:
-    """Build a Google Flights URL from a fast-flights v3 query object."""
+def resolve_google_flights_url(query: Any, currency: str = "INR") -> str | None:
+    """Build the Google Flights search URL with Protobuf tfs= encoding."""
     curr = (currency or "INR").strip().upper()
+
+    as_b64 = getattr(query, "as_b64", None)
+    if callable(as_b64):
+        try:
+            b64_raw = as_b64()
+            b64_str = b64_raw.decode("utf-8") if isinstance(b64_raw, bytes) else str(b64_raw)
+            if b64_str:
+                tfs = urllib.parse.quote(b64_str, safe="")
+                return (
+                    f"https://www.google.com/travel/flights/search?tfs={tfs}"
+                    f"&hl=en&gl=IN&curr={curr}&tfu=EgQIABABIgA"
+                )
+        except Exception:
+            pass
 
     for attr in ("url", "as_url"):
         val = getattr(query, attr, None)
@@ -351,55 +365,241 @@ def build_flights_url(query: Any, currency: str = "INR") -> str | None:
         elif isinstance(val, str) and val.startswith("http"):
             return val
 
-    as_b64 = getattr(query, "as_b64", None)
-    if callable(as_b64):
-        try:
-            b64_raw = as_b64()
-            if isinstance(b64_raw, bytes):
-                b64_str = b64_raw.decode("utf-8")
-            else:
-                b64_str = str(b64_raw)
-            if b64_str:
-                tfs = urllib.parse.quote(b64_str, safe="")
-                return (
-                    f"https://www.google.com/travel/flights?tfs={tfs}"
-                    f"&hl=en&gl=IN&curr={curr}&tfu=EgQIABABIgA"
-                )
-        except Exception:
-            pass
-
     as_str = str(query)
     if as_str.startswith("http"):
         return as_str
     return None
 
 
-def fetch_html_with_consent(url: str) -> str:
-    """Fetch Google Flights HTML using primp (if installed) or urllib with consent cookie."""
-    headers = {
-        "User-Agent": CHROME_USER_AGENT,
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "en-IN,en;q=0.9",
-        "Cookie": GOOGLE_CONSENT_COOKIE,
-    }
+def parse_accessible_price_inr(text: str) -> int:
+    """Extract INR price from aria-label or card text ('Indian rupees', 'INR', '₹')."""
+    if not text:
+        return 0
+
+    patterns = (
+        r"(?:from\s+)?([\d,]+(?:\.\d+)?)\s*indian\s+rupees?",
+        r"₹\s*([\d,]+(?:\.\d+)?)",
+        r"\binr\s*([\d,]+(?:\.\d+)?)",
+        r"([\d,]+(?:\.\d+)?)\s*inr\b",
+    )
+    for pat in patterns:
+        match = re.search(pat, text, flags=re.IGNORECASE)
+        if match:
+            price = parse_price_inr(match.group(1))
+            if price > 0:
+                return price
+    return 0
+
+
+def parse_accessible_stops(text: str) -> int:
+    """Extract stop count from accessible flight card text."""
+    lower = text.lower()
+    if "nonstop" in lower or "non-stop" in lower or "direct flight" in lower:
+        return 0
+    match = re.search(r"\b(\d+)\s+stops?\b", lower)
+    if match:
+        return max(0, int(match.group(1)))
+    return 0
+
+
+def parse_accessible_airline(text: str) -> str:
+    """Infer carrier IATA code from aria-label ('flight with IndiGo.') or card text."""
+    with_match = re.search(
+        r"\bwith\s+([A-Za-z0-9 &'\-]+?)(?:\.|,|\s+Leaves\b|\s+Departs\b|\s+Operated\b)",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if with_match:
+        candidate = with_match.group(1).strip()
+        # Handle multi-carrier strings like "IndiGo and Air India" by taking primary carrier
+        primary = re.split(r"\s+and\s+|\s*,\s*", candidate, maxsplit=1)[0].strip()
+        code = normalize_airline_code(primary)
+        if code and code != "UNK":
+            return code
+
+    lower = text.lower()
+    for name, code in AIRLINE_IATA_MAP.items():
+        if name in lower:
+            return code[:8]
+    return "UNK"
+
+
+def parse_card_aria_and_text(
+    aria_label: str,
+    inner_text: str,
+) -> ParsedItinerary | None:
+    """Parse one rendered Google Flights result card from aria-label and innerText."""
+    combined = f"{aria_label}\n{inner_text}".strip()
+    if not combined:
+        return None
+
+    price_inr = parse_accessible_price_inr(aria_label) or parse_accessible_price_inr(inner_text)
+    if price_inr <= 0:
+        return None
+
+    # Prefer accessible aria-label, fall back to inner_text
+    source_text = aria_label if aria_label.strip() else inner_text
+    stops = parse_accessible_stops(source_text)
+    if stops == 0 and "nonstop" not in source_text.lower() and "non-stop" not in source_text.lower():
+        stops = parse_accessible_stops(inner_text)
+
+    dur_match = re.search(
+        r"total\s+duration\s+(\d+\s*(?:d|day|hr|h|hour)[a-z0-9\s]*?)(?:\.|$|,|\n)",
+        source_text,
+        flags=re.IGNORECASE,
+    )
+    duration_min = parse_duration_minutes(dur_match.group(1)) if dur_match else 0
+    if duration_min <= 0:
+        generic_dur = re.search(
+            r"\b(\d+\s*(?:hr|h)\s*(?:\d+\s*(?:min|m))?|\d+\s*(?:min|m))\b",
+            combined,
+            flags=re.IGNORECASE,
+        )
+        duration_min = parse_duration_minutes(generic_dur.group(1)) if generic_dur else 0
+
+    airline_code = parse_accessible_airline(aria_label)
+    if airline_code == "UNK":
+        airline_code = parse_accessible_airline(inner_text)
+
+    flight_match = re.search(r"\b([A-Z0-9]{2}[-\s]?\d{2,4})\b", combined)
+    flight_numbers = (
+        flight_match.group(1).replace(" ", "-").upper()[:48]
+        if flight_match
+        else f"{airline_code}-FLT"[:48]
+    )
+
+    return ParsedItinerary(
+        airline_code=airline_code[:8],
+        flight_numbers=flight_numbers[:48],
+        stops=stops,
+        duration_min=max(0, duration_min),
+        price_inr=price_inr,
+    )
+
+
+def handle_consent_if_present(page: Page) -> None:
+    """Click Google consent button if redirected to consent.google.com or modal is visible."""
+    selectors = (
+        'button:has-text("Reject all")',
+        'button:has-text("Accept all")',
+        'button:has-text("I agree")',
+    )
+    on_consent = "consent.google.com" in (page.url or "").lower()
+
+    for selector in selectors:
+        try:
+            locator = page.locator(selector).first
+            if locator.is_visible(timeout=1500 if on_consent else 500):
+                locator.click(timeout=5000)
+                page.wait_for_load_state("domcontentloaded", timeout=15000)
+                page.wait_for_timeout(1200)
+                return
+        except Exception:
+            continue
+
+
+def fetch_via_playwright(
+    context: BrowserContext,
+    url: str,
+    route: dict[str, Any],
+) -> tuple[list[ParsedItinerary], str, str]:
+    """Render Google Flights in headless Chromium and extract top-3 itineraries."""
+    stops_bucket = route.get("stops_bucket")
+    page = context.new_page()
+    final_url = url
+    title = ""
 
     try:
-        import primp  # type: ignore[import-not-found]
+        page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        handle_consent_if_present(page)
 
+        result_selector = (
+            'li.pIav2d, [role="listitem"], '
+            '[aria-label*="flight" i][aria-label*="rupees" i], '
+            '[aria-label*="flight" i][aria-label*="INR" i], '
+            '[aria-label*="flight" i][aria-label*="₹"], '
+            '[aria-label*="flight" i][aria-label*="dollars" i]'
+        )
         try:
-            client = primp.Client(impersonate="chrome_131")
+            page.wait_for_selector(result_selector, timeout=15000)
         except Exception:
-            client = primp.Client()
-        response = client.get(url, headers=headers, timeout=20)
-        text = getattr(response, "text", None)
-        if isinstance(text, str) and text:
-            return text
-    except Exception:
-        pass
+            pass
 
-    req = urllib.request.Request(url, headers=headers, method="GET")
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return resp.read().decode("utf-8", errors="replace")
+        # Allow dynamic prices to finish hydrating
+        page.wait_for_timeout(1500)
+
+        final_url = page.url or url
+        try:
+            title = page.title() or ""
+        except Exception:
+            title = ""
+
+        # Layer 1 (Primary): Accessible aria-label & rendered card text
+        raw_cards: list[dict[str, str]] = page.evaluate(
+            """() => {
+                const seen = new Set();
+                const out = [];
+                const push = (el) => {
+                    if (!el || seen.has(el)) return;
+                    seen.add(el);
+                    const aria = el.getAttribute("aria-label") || "";
+                    const text = el.innerText || "";
+                    if (aria || text) out.push({ aria, text });
+                };
+
+                document.querySelectorAll("li.pIav2d, [role='listitem']").forEach((el) => {
+                    const nested = el.querySelector("[aria-label*='rupees' i], [aria-label*='INR' i], [aria-label*='₹']");
+                    const aria = (nested && nested.getAttribute("aria-label")) || el.getAttribute("aria-label") || "";
+                    const text = el.innerText || "";
+                    if (aria || text) {
+                        seen.add(el);
+                        out.push({ aria, text });
+                    }
+                });
+
+                document.querySelectorAll("[aria-label]").forEach((el) => {
+                    const aria = el.getAttribute("aria-label") || "";
+                    const lower = aria.toLowerCase();
+                    if (
+                        lower.includes("flight") &&
+                        (lower.includes("rupees") || lower.includes("inr") || aria.includes("₹") || lower.includes("dollars"))
+                    ) {
+                        push(el);
+                    }
+                });
+
+                return out;
+            }"""
+        )
+
+        parsed: list[ParsedItinerary] = []
+        dedupe_keys: set[tuple[str, int, int, int]] = set()
+        for card in raw_cards:
+            item = parse_card_aria_and_text(
+                card.get("aria") or "",
+                card.get("text") or "",
+            )
+            if item is None:
+                continue
+            key = (item.airline_code, item.stops, item.duration_min, item.price_inr)
+            if key in dedupe_keys:
+                continue
+            dedupe_keys.add(key)
+            parsed.append(item)
+
+        itineraries = filter_itineraries_by_stops(parsed, stops_bucket)
+
+        # Layer 2 (Fallback): Rendered HTML ds:1 payload
+        if not itineraries:
+            html = page.content()
+            itineraries = parse_ds1_payload(html, stops_bucket=stops_bucket)
+
+        return itineraries, final_url, title
+    finally:
+        try:
+            page.close()
+        except Exception:
+            pass
 
 
 def parse_ds1_payload(
@@ -502,19 +702,6 @@ def parse_ds1_payload(
     return filter_itineraries_by_stops(parsed, stops_bucket)
 
 
-def fetch_via_fallback(
-    query: Any,
-    route: dict[str, Any],
-) -> list[ParsedItinerary]:
-    """Fallback Google Flights HTML + ds:1 JSON parser when fast-flights v3 fails."""
-    currency = str(route.get("currency") or "INR").strip().upper()
-    url = build_flights_url(query, currency=currency)
-    if not url:
-        return []
-    html = fetch_html_with_consent(url)
-    return parse_ds1_payload(html, stops_bucket=route.get("stops_bucket"))
-
-
 def format_traceback_location(exc: BaseException) -> str:
     """Return 'filename:lineno' from the deepest frame of an exception traceback."""
     tb = traceback.extract_tb(exc.__traceback__)
@@ -582,9 +769,10 @@ def build_flight_query(route: dict[str, Any]) -> Any:
 
 def poll_single_route(
     conn: psycopg.Connection[dict[str, Any]],
+    context: BrowserContext,
     route: dict[str, Any],
 ) -> None:
-    """Fetch fares for one route and persist SCD Type 2 changes atomically."""
+    """Fetch fares for one route via Playwright Chromium and persist SCD Type 2 changes atomically."""
     route_id = str(route["route_id"])
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
@@ -597,24 +785,20 @@ def poll_single_route(
     depart_str = depart_dt.isoformat()
     today_utc = datetime.now(timezone.utc).date()
     days_to_depart = max(0, (depart_dt - today_utc).days)
+    currency = str(route.get("currency") or "INR").strip().upper()
 
     started = time.perf_counter()
     now_utc = datetime.now(timezone.utc)
+    final_url = ""
+    page_title = ""
 
     try:
         query = build_flight_query(route)
-        stops_bucket = route.get("stops_bucket")
-        itineraries: list[ParsedItinerary] = []
+        url = resolve_google_flights_url(query, currency=currency)
+        if not url:
+            raise ValueError("Unable to encode Google Flights URL from query")
 
-        try:
-            raw_result = get_flights(query)
-            itineraries = extract_itineraries(raw_result, stops_bucket=stops_bucket)
-        except IndexError:
-            itineraries = fetch_via_fallback(query, route)
-
-        if not itineraries:
-            itineraries = fetch_via_fallback(query, route)
-
+        itineraries, final_url, page_title = fetch_via_playwright(context, url, route)
         latency_ms = int(round((time.perf_counter() - started) * 1000))
     except Exception as exc:
         latency_ms = int(round((time.perf_counter() - started) * 1000))
@@ -687,9 +871,12 @@ def poll_single_route(
                     (run_id, route_id, now_utc, "empty"[:20], latency_ms, WORKER_REGION[:24]),
                 )
 
+        short_url = (final_url or "")[:90]
+        clean_title = (page_title or "").replace("\n", " ").strip()[:80]
         print(
             f"[EMPTY] {origin}->{destination} ({depart_str}) | "
-            f"latency={latency_ms}ms | fails={fails} | no valid itineraries"
+            f"latency={latency_ms}ms | fails={fails} | "
+            f"final_url={short_url} | title={clean_title!r}"
         )
         return
 
@@ -874,14 +1061,48 @@ def main() -> int:
         routes = fetch_due_routes(conn, force=bool(args.force), limit=limit)
         print(
             f"AviaLedger Poller starting: {len(routes)} route(s) queued "
-            f"(force={bool(args.force)}, limit={limit}, region={WORKER_REGION})"
+            f"(force={bool(args.force)}, limit={limit}, region={WORKER_REGION}, source={SOURCE_LAYER})"
         )
 
-        for idx, route in enumerate(routes):
-            if idx > 0:
-                delay = random.uniform(JITTER_MIN_SEC, JITTER_MAX_SEC)
-                time.sleep(delay)
-            poll_single_route(conn, route)
+        if not routes:
+            print("AviaLedger Poller completed (no routes due).")
+            return 0
+
+        playwright = sync_playwright().start()
+        browser = None
+        context = None
+        try:
+            browser = playwright.chromium.launch(
+                headless=True,
+                args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
+            )
+            context = browser.new_context(
+                locale="en-IN",
+                timezone_id="Asia/Kolkata",
+                viewport={"width": 1366, "height": 900},
+                user_agent=CHROME_USER_AGENT,
+            )
+
+            for idx, route in enumerate(routes):
+                if idx > 0:
+                    delay = random.uniform(JITTER_MIN_SEC, JITTER_MAX_SEC)
+                    time.sleep(delay)
+                poll_single_route(conn, context, route)
+        finally:
+            if context is not None:
+                try:
+                    context.close()
+                except Exception:
+                    pass
+            if browser is not None:
+                try:
+                    browser.close()
+                except Exception:
+                    pass
+            try:
+                playwright.stop()
+            except Exception:
+                pass
 
     print("AviaLedger Poller completed.")
     return 0
