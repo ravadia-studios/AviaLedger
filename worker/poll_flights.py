@@ -411,6 +411,8 @@ def encode_tfs_protobuf(route: dict[str, Any]) -> str:
     msg.extend(_varint((9 << 3) | 0) + _varint(cabin_code))
     # field 14 = 1 (display flag)
     msg.extend(b"\x70\x01")
+    # field 16 = submessage with field 1 = -1 (int64)
+    msg.extend(b"\x82\x01\x0b\x08\xff\xff\xff\xff\xff\xff\xff\xff\xff\x01")
     # field 19 = 2 (one-way) or 1 (round-trip)
     msg.extend(_varint((19 << 3) | 0) + _varint(trip_code))
 
@@ -423,7 +425,7 @@ def build_canonical_tfs_url(route: dict[str, Any]) -> str:
     tfs = encode_tfs_protobuf(route)
     return (
         f"https://www.google.com/travel/flights/search"
-        f"?tfs={tfs}&hl=en&gl=IN&curr={currency}"
+        f"?tfs={tfs}&tfu=EgQIABABIgA&hl=en&gl=IN&curr={currency}"
     )
 
 
@@ -1067,40 +1069,89 @@ def _collect_price_diagnostics(page: Page, body_text: str) -> tuple[str, int]:
     return ("; ".join(hits) if hits else "none", html_len)
 
 
+def _dedupe_itineraries(itineraries: list[ParsedItinerary]) -> list[ParsedItinerary]:
+    """Deduplicate itineraries by carrier, stops, duration, and price."""
+    deduped: list[ParsedItinerary] = []
+    seen: set[tuple[str, int, int, int]] = set()
+    for item in itineraries:
+        key = (item.airline_code, item.stops, item.duration_min, item.price_inr)
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(item)
+    return deduped
+
+
+def _extract_ds1_length(html: str) -> int:
+    """Return byte/char length of the AF_initDataCallback ds:1 payload if present."""
+    if not html:
+        return 0
+    pattern = re.compile(
+        r"AF_initDataCallback\(\{[^}]*key:\s*['\"]ds:1['\"][^}]*data:\s*(\[.*?\])\s*,\s*sideChannel:",
+        re.DOTALL,
+    )
+    match = pattern.search(html)
+    return len(match.group(1)) if match else 0
+
+
 def fetch_via_playwright_ui(
     browser: Browser,
     route: dict[str, Any],
-) -> tuple[list[ParsedItinerary], str, str, int, str, str, str, str, str, int]:
-    """Drive Google Flights search UI in a fresh isolated BrowserContext per route."""
+) -> tuple[list[ParsedItinerary], str, str, int, str, str, str, str, str, int, str, int]:
+    """Navigate directly to verified tfs+tfu Google Flights URL with SSR-first parsing."""
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
-    currency = str(route.get("currency") or "INR").strip().upper()
     stops_bucket = route.get("stops_bucket")
 
-    depart_val = route["depart_date"]
-    depart_str = (
-        depart_val.isoformat()
-        if isinstance(depart_val, date)
-        else str(depart_val)[:10]
-    )
-    return_val = route.get("return_date")
-    return_str = (
-        return_val.isoformat()
-        if isinstance(return_val, date)
-        else (str(return_val)[:10] if return_val else None)
-    )
-
-    home_url = f"https://www.google.com/travel/flights?hl=en&gl=IN&curr={currency}"
+    tfs_url = build_canonical_tfs_url(route)
     context: BrowserContext | None = None
     page: Page | None = None
-    final_url = home_url
+    final_url = tfs_url
     title = ""
     li_count = 0
     body_snippet = ""
     screenshot_path = ""
+    via = "tfs_dom"
     ui_step = "init"
     price_hits = "none"
     html_len = 0
+    ds1_len = 0
+    rpc_entries: list[str] = []
+
+    def _on_response(response: Any) -> None:
+        if len(rpc_entries) >= 6:
+            return
+        try:
+            resp_url = str(response.url or "")
+            if "GetShoppingResults" in resp_url or "batchexecute" in resp_url:
+                tag = "GetShoppingResults" if "GetShoppingResults" in resp_url else "batchexecute"
+                status = response.status
+                headers = response.headers or {}
+                cl = headers.get("content-length") or headers.get("Content-Length") or "?"
+                rpc_entries.append(f"{tag}:{status}:{cl}")
+        except Exception:
+            pass
+
+    def _read_page_state() -> tuple[str, str, str]:
+        cur_url = page.url or tfs_url if page is not None else tfs_url
+        cur_title = ""
+        cur_body = ""
+        try:
+            cur_title = page.title() or "" if page is not None else ""
+        except Exception:
+            cur_title = ""
+        try:
+            raw_body = (
+                page.evaluate(
+                    "() => (document.body && document.body.innerText) ? document.body.innerText : ''"
+                )
+                if page is not None
+                else ""
+            )
+            cur_body = str(raw_body or "")
+        except Exception:
+            cur_body = ""
+        return cur_url, cur_title, cur_body
 
     try:
         context = browser.new_context(
@@ -1113,165 +1164,89 @@ def fetch_via_playwright_ui(
         context.add_init_script(
             "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
         )
+        context.add_cookies(
+            [
+                {
+                    "name": "CONSENT",
+                    "value": "YES+cb.20210720-07-p0.en+FX+410",
+                    "domain": ".google.com",
+                    "path": "/",
+                },
+                {
+                    "name": "SOCS",
+                    "value": "CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAmVuIAEaBgiAo_CmBg",
+                    "domain": ".google.com",
+                    "path": "/",
+                },
+            ]
+        )
         page = context.new_page()
+        page.on("response", _on_response)
 
-        ui_step = "goto_home"
-        page.goto(home_url, wait_until="domcontentloaded", timeout=30000)
+        ui_step = "goto_tfs"
+        page.goto(tfs_url, wait_until="domcontentloaded", timeout=30000)
         handle_consent_if_present(page)
-        page.wait_for_timeout(1200)
 
-        # Select trip type (default on Google Flights is Round trip)
-        if not return_str:
-            ui_step = "trip_type"
-            try:
-                trip_combo = page.locator(
-                    'div[role="combobox"]:has-text("Round trip"), button:has-text("Round trip")'
-                ).first
-                if trip_combo.is_visible(timeout=4000):
-                    trip_combo.click(timeout=5000)
-                    page.wait_for_timeout(300)
-                    one_way_opt = page.locator(
-                        '[role="option"]:has-text("One way"), li:has-text("One way")'
-                    ).first
-                    if one_way_opt.is_visible(timeout=3000):
-                        one_way_opt.click(timeout=5000)
-                        page.wait_for_timeout(300)
-            except Exception as exc:
-                ui_step = f"trip_type_warn:{type(exc).__name__}"
-
-        # Origin airport
-        ui_step = "origin"
-        _select_airport_option(
-            page,
-            'input[aria-label*="Where from" i], input[placeholder*="Where from" i]',
-            origin,
-        )
-
-        # Destination airport
-        ui_step = "destination"
-        _select_airport_option(
-            page,
-            'input[aria-label*="Where to" i], input[placeholder*="Where to" i]',
-            destination,
-        )
-
-        # Departure date (and optional return date)
-        ui_step = "departure_date"
-        _fill_date_input(
-            page,
-            'input[aria-label*="Departure" i], input[placeholder*="Departure" i]',
-            depart_str,
-        )
-
-        if return_str:
-            ui_step = "return_date"
-            _fill_date_input(
-                page,
-                'input[aria-label*="Return" i], input[placeholder*="Return" i]',
-                return_str,
-            )
-
-        # Close calendar overlay
+        # SSR-FIRST CHECK: inspect initial HTML ds:1 payload immediately
+        ui_step = "ssr_check"
+        ssr_html = ""
         try:
-            done_btn = page.locator('button:has-text("Done")').first
-            if done_btn.is_visible(timeout=1200):
-                done_btn.click(timeout=3000)
-                page.wait_for_timeout(250)
-            else:
-                page.keyboard.press("Escape")
-                page.wait_for_timeout(200)
+            ssr_html = page.content() or ""
         except Exception:
-            try:
-                page.keyboard.press("Escape")
-            except Exception:
-                pass
-
-        # Submit search
-        ui_step = "submit_search"
-        submitted = False
-        for sel in (
-            'button[aria-label="Search"]',
-            'button[aria-label*="Search" i]',
-            'button:has-text("Search")',
-        ):
-            try:
-                btn = page.locator(sel).first
-                if btn.is_visible(timeout=2000):
-                    btn.click(timeout=5000)
-                    submitted = True
-                    break
-            except Exception:
-                continue
-        if not submitted:
-            page.keyboard.press("Enter")
-
-        # Wait for hydrated flight results
-        ui_step = "wait_results"
-        wait_for_flight_results(page, timeout_ms=20000)
-
-        ui_step = "parse_results"
-        final_url = page.url or home_url
+            ssr_html = ""
+        html_len = len(ssr_html)
+        ds1_len = _extract_ds1_length(ssr_html)
         try:
             title = page.title() or ""
         except Exception:
             title = ""
-        try:
-            raw_body = page.evaluate(
-                "() => (document.body && document.body.innerText) ? document.body.innerText : ''"
-            )
-            body_text = str(raw_body or "")
-        except Exception:
-            body_text = ""
 
         itineraries: list[ParsedItinerary] = []
+        if ssr_html and _page_matches_route(title, ssr_html, origin, destination):
+            ssr_parsed = parse_ds1_payload(ssr_html, stops_bucket=stops_bucket)
+            itineraries = filter_itineraries_by_stops(_dedupe_itineraries(ssr_parsed), stops_bucket)
+            if itineraries:
+                final_url = page.url or tfs_url
+                via = "tfs_ssr"
+                ui_step = "ok_ssr"
+                rpc_log = ",".join(rpc_entries) if rpc_entries else "none"
+                return (
+                    itineraries,
+                    final_url,
+                    title,
+                    li_count,
+                    body_snippet,
+                    screenshot_path,
+                    via,
+                    ui_step,
+                    price_hits,
+                    html_len,
+                    rpc_log,
+                    ds1_len,
+                )
+
+        # DOM FALLBACK: wait for client-rendered flight results
+        ui_step = "wait_results"
+        wait_for_flight_results(page, timeout_ms=20000)
+        page.wait_for_timeout(1200)
+
+        ui_step = "parse_dom"
+        final_url, title, body_text = _read_page_state()
         route_matched = _page_matches_route(title, body_text, origin, destination)
         if route_matched:
             itineraries = _extract_from_rendered_page(page, stops_bucket)
 
-        if "loading results" in body_text.lower() or not itineraries:
-            ui_step = "scroll_retry"
-            try:
-                page.evaluate("() => window.scrollBy(0, 700)")
-                page.wait_for_timeout(1500)
-                page.evaluate("() => window.scrollBy(0, 700)")
-                page.wait_for_timeout(1500)
-                page.evaluate("() => window.scrollTo(0, 0)")
-            except Exception:
-                pass
+        # One clean reload retry if DOM fallback yielded 0 itineraries
+        if not itineraries:
+            ui_step = "reload_retry"
+            page.reload(wait_until="domcontentloaded", timeout=25000)
+            handle_consent_if_present(page)
+            wait_for_flight_results(page, timeout_ms=12000)
 
-            try:
-                page.wait_for_function(
-                    """() => {
-                        const text = (document.body && document.body.innerText) || "";
-                        if (/(?:₹|INR|rupees)/i.test(text)) {
-                            return true;
-                        }
-                        return document.querySelectorAll("li.pIav2d").length > 0;
-                    }""",
-                    timeout=8000,
-                )
-            except Exception:
-                pass
-            page.wait_for_timeout(1000)
-
-            final_url = page.url or final_url
-            try:
-                title = page.title() or title
-            except Exception:
-                pass
-            try:
-                raw_body = page.evaluate(
-                    "() => (document.body && document.body.innerText) ? document.body.innerText : ''"
-                )
-                body_text = str(raw_body or "")
-            except Exception:
-                pass
-
+            final_url, title, body_text = _read_page_state()
             route_matched = _page_matches_route(title, body_text, origin, destination)
             if route_matched:
-                retried = _extract_from_rendered_page(page, stops_bucket)
-                if retried or not itineraries:
-                    itineraries = retried
+                itineraries = _extract_from_rendered_page(page, stops_bucket)
 
         if not itineraries and not route_matched:
             compact_body = re.sub(r"\s+", " ", body_text).strip()[:200]
@@ -1282,7 +1257,14 @@ def fetch_via_playwright_ui(
                 li_count = int(page.evaluate("() => document.querySelectorAll('li').length"))
             except Exception:
                 li_count = 0
+            try:
+                latest_html = page.content() or ""
+                ds1_len = _extract_ds1_length(latest_html)
+            except Exception:
+                latest_html = ""
             price_hits, html_len = _collect_price_diagnostics(page, body_text)
+            if not html_len and latest_html:
+                html_len = len(latest_html)
             if not body_snippet:
                 body_snippet = re.sub(r"\s+", " ", body_text).strip()[:240]
             try:
@@ -1292,8 +1274,10 @@ def fetch_via_playwright_ui(
             except Exception:
                 screenshot_path = ""
         else:
-            ui_step = "ok"
+            via = "tfs_dom"
+            ui_step = "ok_dom"
 
+        rpc_log = ",".join(rpc_entries) if rpc_entries else "none"
         return (
             itineraries,
             final_url,
@@ -1301,13 +1285,15 @@ def fetch_via_playwright_ui(
             li_count,
             body_snippet,
             screenshot_path,
-            "pw_ui",
+            via,
             ui_step,
             price_hits,
             html_len,
+            rpc_log,
+            ds1_len,
         )
     except Exception as exc:
-        final_url = (page.url if page is not None else home_url) or home_url
+        final_url = (page.url if page is not None else tfs_url) or tfs_url
         try:
             title = (page.title() if page is not None else "") or ""
         except Exception:
@@ -1320,6 +1306,7 @@ def fetch_via_playwright_ui(
         except Exception:
             screenshot_path = ""
         body_snippet = f"[ui_error:{ui_step}] {type(exc).__name__}: {str(exc)[:180]}"
+        rpc_log = ",".join(rpc_entries) if rpc_entries else "none"
         return (
             [],
             final_url,
@@ -1327,10 +1314,12 @@ def fetch_via_playwright_ui(
             li_count,
             body_snippet,
             screenshot_path,
-            "pw_ui",
+            via,
             ui_step,
             price_hits,
             html_len,
+            rpc_log,
+            ds1_len,
         )
     finally:
         if page is not None:
@@ -1372,10 +1361,12 @@ def poll_single_route(
     body_snippet = ""
     screenshot_path = ""
     source_layer = SOURCE_LAYER
-    via = "pw_ui"
+    via = "tfs_dom"
     ui_step = "init"
     price_hits = "none"
     html_len = 0
+    rpc_log = "none"
+    ds1_len = 0
 
     try:
         (
@@ -1389,6 +1380,8 @@ def poll_single_route(
             ui_step,
             price_hits,
             html_len,
+            rpc_log,
+            ds1_len,
         ) = fetch_via_playwright_ui(browser, route)
         latency_ms = int(round((time.perf_counter() - started) * 1000))
     except Exception as exc:
@@ -1466,8 +1459,9 @@ def poll_single_route(
         clean_title = (page_title or "").replace("\n", " ").strip()[:120]
         print(
             f"[EMPTY] {origin}->{destination} ({depart_str}) | "
-            f"latency={latency_ms}ms | fails={fails} | ui_step={ui_step} | "
-            f"li={li_count} | html_len={html_len} | price_hits={price_hits!r} | "
+            f"latency={latency_ms}ms | fails={fails} | via={via} | ui_step={ui_step} | "
+            f"li={li_count} | html_len={html_len} | ds1_len={ds1_len} | rpc={rpc_log} | "
+            f"price_hits={price_hits!r} | "
             f"screenshot={screenshot_path or 'none'} | "
             f"final_url={display_url} | title={clean_title!r} | "
             f"body={body_snippet!r}"
@@ -1668,7 +1662,11 @@ def main() -> int:
         try:
             browser = playwright.chromium.launch(
                 headless=True,
-                args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
+                args=[
+                    "--disable-blink-features=AutomationControlled",
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                ],
             )
             for idx, route in enumerate(routes):
                 if idx > 0:
