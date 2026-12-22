@@ -331,8 +331,8 @@ def next_poll_interval_hours(poll_tier: Any) -> int:
 
 
 def backoff_interval_hours(consecutive_fails: int) -> int:
-    """Exponential backoff capped at 24h for failing/empty routes."""
-    return min(24, 2 ** min(consecutive_fails, 4))
+    """Exponential backoff capped at 6h for failing/empty routes."""
+    return min(6, 2 ** min(consecutive_fails, 4))
 
 
 def _varint(value: int) -> bytes:
@@ -1207,7 +1207,7 @@ def fetch_via_playwright_ui(
 
         # Wait for hydrated flight results
         ui_step = "wait_results"
-        wait_for_flight_results(page, timeout_ms=35000)
+        wait_for_flight_results(page, timeout_ms=20000)
 
         ui_step = "parse_results"
         final_url = page.url or home_url
@@ -1232,9 +1232,9 @@ def fetch_via_playwright_ui(
             ui_step = "scroll_retry"
             try:
                 page.evaluate("() => window.scrollBy(0, 700)")
-                page.wait_for_timeout(2000)
+                page.wait_for_timeout(1500)
                 page.evaluate("() => window.scrollBy(0, 700)")
-                page.wait_for_timeout(2000)
+                page.wait_for_timeout(1500)
                 page.evaluate("() => window.scrollTo(0, 0)")
             except Exception:
                 pass
@@ -1248,7 +1248,7 @@ def fetch_via_playwright_ui(
                         }
                         return document.querySelectorAll("li.pIav2d").length > 0;
                     }""",
-                    timeout=15000,
+                    timeout=8000,
                 )
             except Exception:
                 pass
