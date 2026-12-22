@@ -1,0 +1,310 @@
+import { NextResponse } from "next/server";
+import {
+  buildSyntheticRoute,
+  SEEDED_INTERVALS,
+  SEEDED_POLL_RUNS,
+  SEEDED_ROUTES,
+} from "@/lib/data/flights";
+import {
+  ensureDatabaseReady,
+  mapIntervalRow,
+  mapPollRunRow,
+  mapRouteRow,
+} from "@/lib/db/bootstrap";
+import { getSql } from "@/lib/db/neon";
+import { addRouteSchema } from "@/lib/validation/routeSchema";
+import type { PollRun, PriceInterval } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+
+function sanitizeError(err: unknown): string {
+  const message =
+    err instanceof Error ? err.message : "Database request failed";
+  return message.replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted-db-url]");
+}
+
+export async function GET() {
+  const sql = getSql();
+  if (!sql) {
+    return NextResponse.json({
+      source: "mock",
+      routes: SEEDED_ROUTES,
+      intervals: SEEDED_INTERVALS,
+      pollRuns: SEEDED_POLL_RUNS,
+    });
+  }
+
+  try {
+    await ensureDatabaseReady();
+
+    const [routeRows, intervalRows, pollRows] = await Promise.all([
+      sql`
+        SELECT *
+        FROM tracked_routes
+        ORDER BY created_at DESC
+      `,
+      sql`
+        SELECT *
+        FROM price_intervals
+        ORDER BY valid_from ASC
+      `,
+      sql`
+        SELECT *
+        FROM poll_runs
+        ORDER BY polled_at DESC
+        LIMIT 200
+      `,
+    ]);
+
+    const routes = routeRows.map((row) =>
+      mapRouteRow(row as Record<string, unknown>)
+    );
+    const routePairById = new Map<string, string>();
+    for (const r of routes) {
+      routePairById.set(r.routeId, `${r.origin}-${r.destination}`);
+    }
+
+    const intervals = intervalRows.map((row) =>
+      mapIntervalRow(row as Record<string, unknown>)
+    );
+    const pollRuns = pollRows.map((row) =>
+      mapPollRunRow(row as Record<string, unknown>, routePairById)
+    );
+
+    return NextResponse.json({
+      source: "neon",
+      routes,
+      intervals,
+      pollRuns,
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { ok: false, error: sanitizeError(err) },
+      { status: 500 }
+    );
+  }
+}
+
+export async function POST(request: Request) {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Invalid JSON request body" },
+      { status: 400 }
+    );
+  }
+
+  const parsed = addRouteSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: "Validation failed",
+        issues: parsed.error.issues,
+      },
+      { status: 400 }
+    );
+  }
+
+  const origin = parsed.data.origin.toUpperCase();
+  const destination = parsed.data.destination.toUpperCase();
+  const departDate = parsed.data.departDate;
+  const stopsBucket = parsed.data.stopsBucket;
+  const targetPriceInr = parsed.data.targetPriceInr;
+
+  const synthetic = buildSyntheticRoute({
+    origin,
+    destination,
+    departDate,
+    stopsBucket,
+    targetPriceInr,
+  });
+
+  const sql = getSql();
+  if (!sql) {
+    return NextResponse.json(
+      {
+        source: "mock",
+        route: synthetic.route,
+        intervals: synthetic.intervals,
+        pollRun: synthetic.pollRun,
+      },
+      { status: 201 }
+    );
+  }
+
+  try {
+    await ensureDatabaseReady();
+
+    const upsertedRows = await sql`
+      INSERT INTO tracked_routes (
+        route_id,
+        origin,
+        destination,
+        depart_date,
+        return_date,
+        cabin,
+        stops_bucket,
+        currency,
+        pos_country,
+        slot5_typical_inr,
+        slot5_low_inr,
+        slot5_high_inr,
+        slot5_history,
+        subscriber_count,
+        poll_tier,
+        last_checked_at,
+        next_poll_at,
+        consecutive_fails,
+        created_at
+      ) VALUES (
+        ${synthetic.route.routeId},
+        ${origin},
+        ${destination},
+        ${departDate},
+        ${null},
+        ${"ECONOMY"},
+        ${stopsBucket},
+        ${"INR"},
+        ${"IN"},
+        ${synthetic.route.slot5TypicalInr},
+        ${synthetic.route.slot5LowInr},
+        ${synthetic.route.slot5HighInr},
+        ${JSON.stringify(synthetic.route.dailyHistory)}::jsonb,
+        ${1},
+        ${"STANDARD"},
+        NOW(),
+        NOW() + INTERVAL '4 hours',
+        ${0},
+        NOW()
+      )
+      ON CONFLICT (
+        origin,
+        destination,
+        depart_date,
+        return_date,
+        cabin,
+        stops_bucket,
+        currency,
+        pos_country
+      )
+      DO UPDATE SET subscriber_count = tracked_routes.subscriber_count + 1
+      RETURNING *
+    `;
+
+    const routeRow = upsertedRows[0] as Record<string, unknown>;
+    const hydratedRoute = mapRouteRow(routeRow);
+    const routePairById = new Map<string, string>([
+      [hydratedRoute.routeId, `${origin}-${destination}`],
+    ]);
+
+    const existingIntervals = await sql`
+      SELECT COUNT(*)::int AS count
+      FROM price_intervals
+      WHERE route_id = ${hydratedRoute.routeId}
+    `;
+    const intervalCount = Number(existingIntervals[0]?.count ?? 0);
+
+    let insertedPollRun: PollRun | null = null;
+
+    if (intervalCount === 0) {
+      const nowIso = new Date().toISOString();
+      const departMs = new Date(`${departDate}T08:00:00+05:30`).getTime();
+      const daysToDepart = Math.max(
+        1,
+        Math.round((departMs - Date.now()) / 86400000)
+      );
+      const seedIntervalId = `${hydratedRoute.routeId}-seed-001`;
+      const seedRunId = `poll-seed-${hydratedRoute.routeId}-${Date.now()}`;
+
+      await sql`
+        INSERT INTO price_intervals (
+          interval_id,
+          route_id,
+          itinerary_rank,
+          airline_code,
+          flight_numbers,
+          stops,
+          duration_min,
+          price_inr,
+          source_layer,
+          is_verified,
+          valid_from,
+          valid_to,
+          days_to_depart
+        ) VALUES (
+          ${seedIntervalId},
+          ${hydratedRoute.routeId},
+          ${1},
+          ${"6E"},
+          ${"6E-SEED"},
+          ${stopsBucket === "ONE_STOP" ? 1 : 0},
+          ${150},
+          ${hydratedRoute.slot5TypicalInr},
+          ${"slot5_seed"},
+          ${false},
+          ${nowIso},
+          ${null},
+          ${daysToDepart}
+        )
+        ON CONFLICT (interval_id) DO NOTHING
+      `;
+
+      const pollInserted = await sql`
+        INSERT INTO poll_runs (
+          run_id,
+          route_id,
+          polled_at,
+          status,
+          latency_ms,
+          worker_region
+        ) VALUES (
+          ${seedRunId},
+          ${hydratedRoute.routeId},
+          ${nowIso},
+          ${"OK"},
+          ${synthetic.pollRun.latencyMs},
+          ${"bom1"}
+        )
+        RETURNING *
+      `;
+      if (pollInserted[0]) {
+        insertedPollRun = mapPollRunRow(
+          pollInserted[0] as Record<string, unknown>,
+          routePairById
+        );
+      }
+    }
+
+    const hydratedIntervalRows = await sql`
+      SELECT *
+      FROM price_intervals
+      WHERE route_id = ${hydratedRoute.routeId}
+      ORDER BY valid_from ASC
+    `;
+
+    const hydratedIntervals: PriceInterval[] = hydratedIntervalRows.map((row) =>
+      mapIntervalRow(row as Record<string, unknown>)
+    );
+
+    return NextResponse.json(
+      {
+        source: "neon",
+        route: {
+          ...hydratedRoute,
+          targetPriceInr: targetPriceInr ?? undefined,
+        },
+        intervals: hydratedIntervals,
+        pollRun: insertedPollRun,
+      },
+      { status: 201 }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      { ok: false, error: sanitizeError(err) },
+      { status: 500 }
+    );
+  }
+}

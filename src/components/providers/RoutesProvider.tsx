@@ -4,6 +4,7 @@ import React, {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
 } from "react";
@@ -24,18 +25,37 @@ import type {
   TrackedRoute,
 } from "@/lib/types";
 
+export type DataSourceMode = "neon" | "mock";
+
+interface RoutesApiGetResponse {
+  source?: DataSourceMode;
+  routes?: TrackedRoute[];
+  intervals?: PriceInterval[];
+  pollRuns?: PollRun[];
+}
+
+interface RoutesApiPostResponse {
+  source?: DataSourceMode;
+  route?: TrackedRoute;
+  intervals?: PriceInterval[];
+  pollRun?: PollRun | null;
+  error?: string;
+}
+
 interface RoutesContextValue {
   routes: TrackedRoute[];
   intervalsByRouteId: Map<string, PriceInterval[]>;
   metricsByRouteId: Map<string, RouteDerivedMetrics>;
   allAnomalies: AnomalyEvent[];
   pollRuns: PollRun[];
+  dataSource: DataSourceMode;
+  isHydrating: boolean;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   isAddModalOpen: boolean;
   openAddModal: () => void;
   closeAddModal: () => void;
-  addRoute: (input: AddRouteInput) => TrackedRoute;
+  addRoute: (input: AddRouteInput) => Promise<TrackedRoute>;
   toggleWatching: (routeId: string) => void;
   getRouteBySlug: (slug: string) => TrackedRoute | undefined;
   referenceNowIso: string;
@@ -47,14 +67,102 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
   const [routes, setRoutes] = useState<TrackedRoute[]>(SEEDED_ROUTES);
   const [intervals, setIntervals] = useState<PriceInterval[]>(SEEDED_INTERVALS);
   const [pollRuns, setPollRuns] = useState<PollRun[]>(SEEDED_POLL_RUNS);
+  const [dataSource, setDataSource] = useState<DataSourceMode>("mock");
+  const [isHydrating, setIsHydrating] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
   const openAddModal = useCallback(() => setIsAddModalOpen(true), []);
   const closeAddModal = useCallback(() => setIsAddModalOpen(false), []);
 
+  useEffect(() => {
+    let active = true;
+
+    async function hydrateFromApi() {
+      try {
+        const res = await fetch("/api/routes", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as RoutesApiGetResponse;
+        if (!active) return;
+
+        if (Array.isArray(data.routes) && data.routes.length > 0) {
+          setRoutes(data.routes);
+        }
+        if (Array.isArray(data.intervals)) {
+          setIntervals(data.intervals);
+        }
+        if (Array.isArray(data.pollRuns)) {
+          setPollRuns(data.pollRuns);
+        }
+        if (data.source === "neon" || data.source === "mock") {
+          setDataSource(data.source);
+        }
+      } catch {
+        // Keep seeded fallback state on transient network errors
+      } finally {
+        if (active) {
+          setIsHydrating(false);
+        }
+      }
+    }
+
+    void hydrateFromApi();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const addRoute = useCallback(
-    (input: AddRouteInput): TrackedRoute => {
+    async (input: AddRouteInput): Promise<TrackedRoute> => {
+      try {
+        const res = await fetch("/api/routes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        });
+
+        if (res.ok) {
+          const data = (await res.json()) as RoutesApiPostResponse;
+          if (data.route) {
+            const persistedRoute = data.route;
+            setRoutes((prev) => {
+              const filtered = prev.filter(
+                (r) => r.routeId !== persistedRoute.routeId
+              );
+              return [persistedRoute, ...filtered];
+            });
+
+            if (Array.isArray(data.intervals) && data.intervals.length > 0) {
+              const incoming = data.intervals;
+              setIntervals((prev) => {
+                const incomingIds = new Set(incoming.map((iv) => iv.intervalId));
+                const kept = prev.filter((iv) => !incomingIds.has(iv.intervalId));
+                return [...kept, ...incoming];
+              });
+            }
+
+            if (data.pollRun) {
+              const createdRun = data.pollRun;
+              setPollRuns((prev) => {
+                const filtered = prev.filter(
+                  (p) => p.pollRunId !== createdRun.pollRunId
+                );
+                return [createdRun, ...filtered];
+              });
+            }
+
+            if (data.source === "neon" || data.source === "mock") {
+              setDataSource(data.source);
+            }
+
+            return persistedRoute;
+          }
+        }
+      } catch {
+        // Fall through to local synthetic fallback when offline
+      }
+
       const origin = input.origin.trim().toUpperCase();
       const destination = input.destination.trim().toUpperCase();
       const existing = routes.find(
@@ -143,6 +251,8 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
       metricsByRouteId,
       allAnomalies,
       pollRuns,
+      dataSource,
+      isHydrating,
       searchQuery,
       setSearchQuery,
       isAddModalOpen,
@@ -159,6 +269,8 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
       metricsByRouteId,
       allAnomalies,
       pollRuns,
+      dataSource,
+      isHydrating,
       searchQuery,
       isAddModalOpen,
       openAddModal,

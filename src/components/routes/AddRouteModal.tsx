@@ -20,6 +20,7 @@ export function AddRouteModal() {
   const [stopsBucket, setStopsBucket] = useState<StopsBucket>("NONSTOP");
   const [targetPriceInr, setTargetPriceInr] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (!isAddModalOpen) return;
@@ -38,8 +39,10 @@ export function AddRouteModal() {
 
   if (!isAddModalOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+
     const parsed = addRouteSchema.safeParse({
       origin,
       destination,
@@ -61,15 +64,22 @@ export function AddRouteModal() {
     }
 
     setErrors({});
-    const created = addRoute({
-      origin: parsed.data.origin,
-      destination: parsed.data.destination,
-      departDate: parsed.data.departDate,
-      stopsBucket: parsed.data.stopsBucket,
-      targetPriceInr: parsed.data.targetPriceInr,
-    });
-    closeAddModal();
-    router.push(`/route/${created.slug}`);
+    setIsSubmitting(true);
+    try {
+      const created = await addRoute({
+        origin: parsed.data.origin,
+        destination: parsed.data.destination,
+        departDate: parsed.data.departDate,
+        stopsBucket: parsed.data.stopsBucket,
+        targetPriceInr: parsed.data.targetPriceInr,
+      });
+      closeAddModal();
+      router.push(`/route/${created.slug}`);
+    } catch {
+      setErrors({ form: "Unable to save route. Please try again." });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -247,19 +257,24 @@ export function AddRouteModal() {
           </div>
 
           {/* Actions */}
+          {errors.form && (
+            <p className="text-[11px] text-[#EF4444]">{errors.form}</p>
+          )}
           <div className="flex items-center justify-end gap-2.5 pt-2">
             <button
               type="button"
               onClick={closeAddModal}
-              className="h-9 rounded-lg border border-white/[0.1] bg-transparent px-4 text-xs font-medium text-zinc-300 hover:bg-white/[0.05] transition-colors"
+              disabled={isSubmitting}
+              className="h-9 rounded-lg border border-white/[0.1] bg-transparent px-4 text-xs font-medium text-zinc-300 hover:bg-white/[0.05] disabled:opacity-50 transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="h-9 rounded-lg border border-[#00B8EE]/50 bg-[#00B8EE]/15 px-4 text-xs font-medium text-[#38BDF8] hover:bg-[#00B8EE]/25 transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+              disabled={isSubmitting}
+              className="h-9 rounded-lg border border-[#00B8EE]/50 bg-[#00B8EE]/15 px-4 text-xs font-medium text-[#38BDF8] hover:bg-[#00B8EE]/25 disabled:opacity-60 transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
             >
-              Add &amp; Open Telemetry
+              {isSubmitting ? "Saving…" : "Add & Open Telemetry"}
             </button>
           </div>
         </form>

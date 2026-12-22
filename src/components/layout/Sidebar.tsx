@@ -66,7 +66,7 @@ export function Sidebar({
   onCloseMobile,
 }: SidebarProps) {
   const pathname = usePathname();
-  const { openAddModal, allAnomalies } = useRoutes();
+  const { openAddModal, allAnomalies, dataSource } = useRoutes();
 
   const recentDropsCount = allAnomalies.filter(
     (a) => a.type === "ERROR_FARE" || a.type === "GENUINE_DROP"
@@ -194,8 +194,17 @@ export function Sidebar({
               <span className="font-mono text-zinc-200">IN · INR</span>
             </div>
             <div className="mt-1 flex items-center justify-between text-[11px] text-zinc-500">
-              <span>Schema</span>
-              <span className="font-mono text-zinc-400">SCD-2 Pass 1</span>
+              <span>Database</span>
+              {dataSource === "neon" ? (
+                <span className="inline-flex items-center gap-1 rounded bg-[#10B981]/12 border border-[#10B981]/30 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#34D399]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
+                  LIVE DB
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded bg-white/[0.04] border border-white/[0.09] px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400">
+                  MOCK
+                </span>
+              )}
             </div>
           </div>
         ) : (
