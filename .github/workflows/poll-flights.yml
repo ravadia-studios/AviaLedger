@@ -1,0 +1,45 @@
+name: Poll Flight Prices
+
+on:
+  schedule:
+    - cron: "17 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      force_all:
+        description: "Poll all active future routes immediately"
+        required: false
+        type: boolean
+        default: true
+
+concurrency:
+  group: avialedger-poll-flights
+  cancel-in-progress: false
+
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: worker/requirements.txt
+
+      - name: Install Python dependencies
+        run: pip install -r worker/requirements.txt
+
+      - name: Run AviaLedger flight fare poller
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force_all }}" = "true" ]; then
+            python worker/poll_flights.py --force
+          else
+            python worker/poll_flights.py
+          fi
