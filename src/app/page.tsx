@@ -13,6 +13,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
+import { FlightLookupBar } from "@/components/routes/FlightLookupBar";
 import {
   DeviationPill,
   KpiCard,
@@ -150,7 +151,7 @@ export default function OverviewPage() {
 
         <button
           type="button"
-          onClick={openAddModal}
+          onClick={() => openAddModal()}
           className="inline-flex items-center justify-center gap-2 self-start sm:self-auto h-9 rounded-lg border border-[#00B8EE]/45 bg-[#00B8EE]/12 px-3.5 text-xs font-medium text-[#38BDF8] hover:bg-[#00B8EE]/20 transition-colors"
         >
           <Plus className="h-3.5 w-3.5" />
@@ -264,6 +265,8 @@ export default function OverviewPage() {
       </section>
 
       {/* 4 Glass KPI Cards */}
+      <FlightLookupBar />
+
       <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <KpiCard
           label="Tracked Routes"

@@ -12,7 +12,7 @@ const DEFAULT_DEPART_DATE = "2027-01-24";
 
 export function AddRouteModal() {
   const router = useRouter();
-  const { isAddModalOpen, closeAddModal, addRoute } = useRoutes();
+  const { isAddModalOpen, addModalPrefill, closeAddModal, addRoute } = useRoutes();
 
   const [origin, setOrigin] = useState("DEL");
   const [destination, setDestination] = useState("GOI");
@@ -21,6 +21,19 @@ export function AddRouteModal() {
   const [targetPriceInr, setTargetPriceInr] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!isAddModalOpen || !addModalPrefill) return;
+    if (addModalPrefill.origin) {
+      setOrigin(addModalPrefill.origin.trim().toUpperCase().slice(0, 3));
+    }
+    if (addModalPrefill.destination) {
+      setDestination(
+        addModalPrefill.destination.trim().toUpperCase().slice(0, 3)
+      );
+    }
+    setErrors({});
+  }, [isAddModalOpen, addModalPrefill]);
 
   useEffect(() => {
     if (!isAddModalOpen) return;

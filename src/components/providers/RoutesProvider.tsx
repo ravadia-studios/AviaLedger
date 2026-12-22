@@ -42,6 +42,11 @@ interface RoutesApiPostResponse {
   error?: string;
 }
 
+interface AddModalPrefill {
+  origin?: string;
+  destination?: string;
+}
+
 interface RoutesContextValue {
   routes: TrackedRoute[];
   intervalsByRouteId: Map<string, PriceInterval[]>;
@@ -53,7 +58,8 @@ interface RoutesContextValue {
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   isAddModalOpen: boolean;
-  openAddModal: () => void;
+  addModalPrefill: AddModalPrefill | null;
+  openAddModal: (prefill?: AddModalPrefill) => void;
   closeAddModal: () => void;
   addRoute: (input: AddRouteInput) => Promise<TrackedRoute>;
   toggleWatching: (routeId: string) => void;
@@ -71,9 +77,18 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
   const [isHydrating, setIsHydrating] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [addModalPrefill, setAddModalPrefill] = useState<AddModalPrefill | null>(
+    null
+  );
 
-  const openAddModal = useCallback(() => setIsAddModalOpen(true), []);
-  const closeAddModal = useCallback(() => setIsAddModalOpen(false), []);
+  const openAddModal = useCallback((prefill?: AddModalPrefill) => {
+    setAddModalPrefill(prefill ?? null);
+    setIsAddModalOpen(true);
+  }, []);
+  const closeAddModal = useCallback(() => {
+    setIsAddModalOpen(false);
+    setAddModalPrefill(null);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -256,6 +271,7 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
       searchQuery,
       setSearchQuery,
       isAddModalOpen,
+      addModalPrefill,
       openAddModal,
       closeAddModal,
       addRoute,
@@ -273,6 +289,7 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
       isHydrating,
       searchQuery,
       isAddModalOpen,
+      addModalPrefill,
       openAddModal,
       closeAddModal,
       addRoute,
