@@ -704,10 +704,45 @@ def _extract_from_rendered_page(
     return itineraries
 
 
+def wait_for_flight_results(page: Page, timeout_ms: int = 20000) -> None:
+    """Wait until hydrated flight cards with fares appear or Google reports no results."""
+    try:
+        page.wait_for_function(
+            """() => {
+                const fareRe = /₹|INR|rupees/i;
+                const bodyText = (document.body && document.body.innerText) || "";
+                const cards = document.querySelectorAll("li.pIav2d");
+                for (const card of cards) {
+                    const text = (card.innerText || "") + " " + (card.getAttribute("aria-label") || "");
+                    if (fareRe.test(text)) {
+                        return true;
+                    }
+                }
+                const priceEls = document.querySelectorAll(
+                    '[aria-label*="Indian rupees"], [aria-label*="INR"], [aria-label*="₹"]'
+                );
+                if (priceEls.length > 0 && !bodyText.includes("Loading results")) {
+                    return true;
+                }
+                if (
+                    bodyText.includes("No flights found") ||
+                    bodyText.includes("No options matching your search")
+                ) {
+                    return true;
+                }
+                return false;
+            }""",
+            timeout=timeout_ms,
+        )
+    except Exception:
+        pass
+    page.wait_for_timeout(1200)
+
+
 def fetch_via_playwright(
     context: BrowserContext,
     route: dict[str, Any],
-) -> tuple[list[ParsedItinerary], str, str, int, str, str]:
+) -> tuple[list[ParsedItinerary], str, str, int, str, str, str]:
     """Render Google Flights in headless Chromium and extract top-3 itineraries."""
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
@@ -715,9 +750,6 @@ def fetch_via_playwright(
 
     tfs_url = build_canonical_tfs_url(route)
     natural_url = build_natural_query_url(route)
-    result_selector = (
-        'li.pIav2d, [aria-label*="rupees" i], [aria-label*="INR" i]'
-    )
 
     page = context.new_page()
     final_url = tfs_url
@@ -725,28 +757,22 @@ def fetch_via_playwright(
     li_count = 0
     body_snippet = ""
     screenshot_path = ""
+    via = "tfs"
 
     try:
         # Primary attempt: canonical CBwQAh... tfs= protobuf URL
         page.goto(tfs_url, wait_until="domcontentloaded", timeout=30000)
         handle_consent_if_present(page)
-        try:
-            page.wait_for_selector(result_selector, timeout=12000)
-        except Exception:
-            pass
-        page.wait_for_timeout(1500)
+        wait_for_flight_results(page, timeout_ms=20000)
 
         itineraries = _extract_from_rendered_page(page, stops_bucket)
 
         # Fallback attempt: plain-English /travel/flights?q=... URL (NO /search)
         if not itineraries:
+            via = "q"
             page.goto(natural_url, wait_until="domcontentloaded", timeout=30000)
             handle_consent_if_present(page)
-            try:
-                page.wait_for_selector(result_selector, timeout=12000)
-            except Exception:
-                pass
-            page.wait_for_timeout(1500)
+            wait_for_flight_results(page, timeout_ms=20000)
 
             itineraries = _extract_from_rendered_page(page, stops_bucket)
 
@@ -775,7 +801,7 @@ def fetch_via_playwright(
             except Exception:
                 screenshot_path = ""
 
-        return itineraries, final_url, title, li_count, body_snippet, screenshot_path
+        return itineraries, final_url, title, li_count, body_snippet, screenshot_path, via
     finally:
         try:
             page.close()
@@ -975,6 +1001,7 @@ def poll_single_route(
     li_count = 0
     body_snippet = ""
     screenshot_path = ""
+    via = "tfs"
 
     try:
         (
@@ -984,6 +1011,7 @@ def poll_single_route(
             li_count,
             body_snippet,
             screenshot_path,
+            via,
         ) = fetch_via_playwright(context, route)
         latency_ms = int(round((time.perf_counter() - started) * 1000))
     except Exception as exc:
@@ -1179,7 +1207,7 @@ def poll_single_route(
         f"[OK] {origin}->{destination} ({depart_str}) | "
         f"cheapest=INR {cheapest.price_inr:,} ({cheapest.airline_code}) | "
         f"inserted={inserted_count} unchanged={unchanged_count} | "
-        f"latency={latency_ms}ms | next=+{next_hours}h"
+        f"via={via} | latency={latency_ms}ms | next=+{next_hours}h"
     )
 
 
