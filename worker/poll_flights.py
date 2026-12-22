@@ -1,15 +1,14 @@
 """Cloud-hosted SCD Type 2 flight fare poller for AviaLedger (Ravadia Studios).
 
-Fetches live INR fares via `fast-flights>=3.1.0` and writes compressed SCD Type 2
-intervals into Neon PostgreSQL without ever polluting `price_intervals` on failed
-or empty polls.
+Fetches live INR fares via isolated per-route Playwright Chromium driving the
+Google Flights search UI and writes compressed SCD Type 2 intervals into Neon
+PostgreSQL without ever polluting `price_intervals` on failed or empty polls.
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
-import inspect
 import json
 import os
 import random
@@ -24,7 +23,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import psycopg
-from playwright.sync_api import Browser, BrowserContext, Page, Playwright, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
 from psycopg.rows import dict_row
 
 WORKER_REGION = "github-actions"
@@ -945,58 +944,91 @@ def format_traceback_location(exc: BaseException) -> str:
     return f"{os.path.basename(frame.filename)}:{frame.lineno}"
 
 
-def _extract_enum_str(value: Any) -> str:
-    """Safely convert an Enum or plain object into a clean string."""
-    if value is None:
-        return ""
-    name = getattr(value, "name", None)
-    val = getattr(value, "value", None)
-    if isinstance(val, str) and val.strip():
-        return val.strip()
-    if isinstance(name, str) and name.strip():
-        return name.strip()
-    return str(value).strip()
+def _select_airport_option(page: Page, selector: str, iata: str) -> None:
+    """Click a Google Flights airport field, type IATA code, and pick its option."""
+    field = page.locator(selector).first
+    field.wait_for(state="visible", timeout=10000)
+    field.click(timeout=5000)
+    page.wait_for_timeout(250)
 
+    # Clear prefilled airport value (e.g., geolocation default origin)
+    page.keyboard.press("Control+a")
+    page.keyboard.press("Backspace")
+    page.wait_for_timeout(150)
 
-def _normalize_fli_currency(raw: Any) -> str:
-    """Normalize a fli currency field/Enum into an uppercase ISO code."""
-    text = _extract_enum_str(raw).upper()
-    if not text:
-        return ""
-    if "INR" in text or "RUPEE" in text:
-        return "INR"
-    if "USD" in text or "DOLLAR" in text:
-        return "USD"
-    return text[:8]
+    # Google Flights may focus an overlay input rather than the original locator
+    page.keyboard.type(iata, delay=45)
+    page.wait_for_timeout(500)
 
-
-def _pick_supported_kwargs(
-    target_params: set[str],
-    candidates: dict[str, Any],
-) -> dict[str, Any]:
-    """Return only keyword arguments whose names exist in target_params."""
-    return {k: v for k, v in candidates.items() if k in target_params}
-
-
-def fetch_via_fli(
-    route: dict[str, Any],
-) -> tuple[list[ParsedItinerary], str, str, str | None]:
-    """Primary fetcher using `flights` (`punitarani/fli`) RPC API."""
+    option_locator = page.locator('[role="listbox"] [role="option"], ul[role="listbox"] li')
     try:
-        from fli.models import (
-            Airport,
-            FlightSearchFilters,
-            FlightSegment,
-            MaxStops,
-            PassengerInfo,
-            SeatType,
-            SortBy,
-            TripType,
-        )
-        from fli.search import SearchFlights
-    except Exception as exc:
-        return [], "fli_rpc", "fli", f"import_failed:{type(exc).__name__}:{exc}"
+        option_locator.first.wait_for(state="visible", timeout=5000)
+    except Exception:
+        page.keyboard.press("ArrowDown")
+        page.wait_for_timeout(150)
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(300)
+        return
 
+    code_re = re.compile(rf"\b{re.escape(iata)}\b", re.IGNORECASE)
+    count = min(option_locator.count(), 12)
+    for idx in range(count):
+        opt = option_locator.nth(idx)
+        try:
+            text = (opt.inner_text() or "").strip()
+            aria = (opt.get_attribute("aria-label") or "").strip()
+            data_code = (opt.get_attribute("data-code") or "").strip().upper()
+            if data_code == iata or code_re.search(text) or code_re.search(aria):
+                opt.click(timeout=5000)
+                page.wait_for_timeout(300)
+                return
+        except Exception:
+            continue
+
+    option_locator.first.click(timeout=5000)
+    page.wait_for_timeout(300)
+
+
+def _fill_date_input(page: Page, selector: str, iso_date: str) -> None:
+    """Fill a Google Flights Departure/Return date field."""
+    field = page.locator(selector).first
+    field.wait_for(state="visible", timeout=10000)
+    field.click(timeout=5000)
+    page.wait_for_timeout(250)
+
+    # Prefer the visible active date input inside the dialog if present
+    active_input = page.locator(
+        f'{selector}, div[role="dialog"] input[type="text"]'
+    ).last
+    try:
+        if active_input.is_visible(timeout=1000):
+            active_input.click(timeout=3000)
+            active_input.fill(iso_date, timeout=5000)
+        else:
+            page.keyboard.press("Control+a")
+            page.keyboard.type(iso_date, delay=30)
+    except Exception:
+        page.keyboard.press("Control+a")
+        page.keyboard.type(iso_date, delay=30)
+
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(300)
+
+
+def _page_matches_route(title: str, body_text: str, origin: str, destination: str) -> bool:
+    """Verify rendered page actually reflects the requested origin or destination."""
+    haystack = f"{title}\n{body_text}".upper()
+    return (
+        bool(re.search(rf"\b{re.escape(origin)}\b", haystack))
+        or bool(re.search(rf"\b{re.escape(destination)}\b", haystack))
+    )
+
+
+def fetch_via_playwright_ui(
+    browser: Browser,
+    route: dict[str, Any],
+) -> tuple[list[ParsedItinerary], str, str, int, str, str, str, str]:
+    """Drive Google Flights search UI in a fresh isolated BrowserContext per route."""
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
     currency = str(route.get("currency") or "INR").strip().upper()
@@ -1015,230 +1047,15 @@ def fetch_via_fli(
         else (str(return_val)[:10] if return_val else None)
     )
 
-    try:
-        origin_ap = Airport[origin]
-        dest_ap = Airport[destination]
-    except KeyError as exc:
-        return [], "fli_rpc", "fli", f"unknown_airport:{exc}"
-
-    cabin_key = str(route.get("cabin") or "ECONOMY").strip().upper()
-    seat_map = {
-        "ECONOMY": SeatType.ECONOMY,
-        "PREMIUM_ECONOMY": SeatType.PREMIUM_ECONOMY,
-        "BUSINESS": SeatType.BUSINESS,
-        "FIRST": SeatType.FIRST,
-    }
-    seat_type = seat_map.get(cabin_key, SeatType.ECONOMY)
-
-    segments = [
-        FlightSegment(
-            departure_airport=[[origin_ap, 0]],
-            arrival_airport=[[dest_ap, 0]],
-            travel_date=depart_str,
-        )
-    ]
-    trip_type = TripType.ONE_WAY
-    if return_str:
-        segments.append(
-            FlightSegment(
-                departure_airport=[[dest_ap, 0]],
-                arrival_airport=[[origin_ap, 0]],
-                travel_date=return_str,
-            )
-        )
-        trip_type = TripType.ROUND_TRIP
-
-    locale_candidates: dict[str, Any] = {
-        "currency": currency,
-        "language": "en",
-        "country": "IN",
-    }
-
-    # Inspect FlightSearchFilters fields defensively
-    filter_fields: set[str] = set()
-    model_fields = getattr(FlightSearchFilters, "model_fields", None)
-    if isinstance(model_fields, dict):
-        filter_fields.update(model_fields.keys())
-    else:
-        filter_fields.update(getattr(FlightSearchFilters, "__annotations__", {}).keys())
-
-    filter_kwargs: dict[str, Any] = {
-        "trip_type": trip_type,
-        "passenger_info": PassengerInfo(adults=1),
-        "flight_segments": segments,
-        "stops": MaxStops.ANY,
-        "seat_type": seat_type,
-        "sort_by": SortBy.CHEAPEST,
-    }
-    filter_kwargs.update(_pick_supported_kwargs(filter_fields, locale_candidates))
-
-    try:
-        filters = FlightSearchFilters(**filter_kwargs)
-    except Exception as exc:
-        return [], "fli_rpc", "fli", f"filters_error:{type(exc).__name__}:{exc}"
-
-    # Inspect SearchFlights.__init__ and SearchFlights.search defensively
-    try:
-        init_params = set(inspect.signature(SearchFlights.__init__).parameters.keys())
-        init_params.discard("self")
-    except Exception:
-        init_params = set()
-    try:
-        search_params = set(inspect.signature(SearchFlights.search).parameters.keys())
-        search_params.discard("self")
-    except Exception:
-        search_params = set()
-
-    init_kwargs = _pick_supported_kwargs(init_params, locale_candidates)
-    search_kwargs = _pick_supported_kwargs(search_params, locale_candidates)
-
-    try:
-        searcher = SearchFlights(**init_kwargs)
-        raw_results = searcher.search(filters, **search_kwargs)
-    except Exception as exc:
-        return [], "fli_rpc", "fli", f"search_error:{type(exc).__name__}:{exc}"
-
-    if not raw_results:
-        return [], "fli_rpc", "fli", "empty_results"
-
-    parsed: list[ParsedItinerary] = []
-    dedupe_keys: set[tuple[str, int, int, int]] = set()
-    currency_mismatch: str | None = None
-
-    for result in raw_results:
-        # Handle round-trip tuples or plain FlightResult objects
-        candidate = result[0] if isinstance(result, tuple) and result else result
-        if candidate is None:
-            continue
-
-        raw_curr = getattr(candidate, "currency", None)
-        if raw_curr is not None:
-            res_curr = _normalize_fli_currency(raw_curr)
-            if res_curr and res_curr != currency:
-                currency_mismatch = f"currency_mismatch:got={res_curr},want={currency}"
-                continue
-
-        raw_price = getattr(candidate, "price", None)
-        if raw_price is None:
-            continue
-        try:
-            price_inr = int(round(float(raw_price)))
-        except (TypeError, ValueError):
-            continue
-        if price_inr <= 0:
-            continue
-
-        try:
-            stops = max(0, int(getattr(candidate, "stops", 0) or 0))
-        except (TypeError, ValueError):
-            stops = 0
-
-        try:
-            duration_min = max(0, int(getattr(candidate, "duration", 0) or 0))
-        except (TypeError, ValueError):
-            duration_min = 0
-
-        legs = getattr(candidate, "legs", None) or []
-        first_leg = legs[0] if legs else None
-
-        airline_raw = getattr(first_leg, "airline", None) if first_leg is not None else None
-        airline_str = _extract_enum_str(airline_raw)
-        flight_number_raw = (
-            getattr(first_leg, "flight_number", None) if first_leg is not None else None
-        )
-        flight_num_str = str(flight_number_raw).strip() if flight_number_raw else ""
-
-        airline_code = normalize_airline_code(airline_str, flight_num_str)
-        if flight_num_str:
-            if re.match(r"^[A-Za-z0-9]{2}\s*[- ]?\s*\d+", flight_num_str):
-                flight_numbers = flight_num_str[:48]
-            else:
-                flight_numbers = f"{airline_code}-{flight_num_str}"[:48]
-        else:
-            flight_numbers = f"{airline_code}-FLT"[:48]
-
-        key = (airline_code, stops, duration_min, price_inr)
-        if key in dedupe_keys:
-            continue
-        dedupe_keys.add(key)
-
-        parsed.append(
-            ParsedItinerary(
-                airline_code=airline_code[:8],
-                flight_numbers=flight_numbers[:48],
-                stops=stops,
-                duration_min=duration_min,
-                price_inr=price_inr,
-            )
-        )
-
-    itineraries = filter_itineraries_by_stops(parsed, stops_bucket)
-    if not itineraries:
-        if currency_mismatch:
-            return [], "fli_rpc", "fli", currency_mismatch
-        return [], "fli_rpc", "fli", "no_valid_itineraries"
-
-    return itineraries, "fli_rpc", "fli", None
-
-
-class _LazyPlaywright:
-    """Starts Playwright Chromium only on first fallback route and closes cleanly."""
-
-    def __init__(self) -> None:
-        self._playwright: Playwright | None = None
-        self._browser: Browser | None = None
-
-    def get_browser(self) -> Browser:
-        if self._browser is None:
-            self._playwright = sync_playwright().start()
-            self._browser = self._playwright.chromium.launch(
-                headless=True,
-                args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
-            )
-        return self._browser
-
-    def close(self) -> None:
-        if self._browser is not None:
-            try:
-                self._browser.close()
-            except Exception:
-                pass
-            self._browser = None
-        if self._playwright is not None:
-            try:
-                self._playwright.stop()
-            except Exception:
-                pass
-            self._playwright = None
-
-
-def _page_matches_route(title: str, body_text: str, origin: str, destination: str) -> bool:
-    """Verify rendered page actually reflects the requested origin or destination."""
-    haystack = f"{title}\n{body_text}".upper()
-    return (
-        bool(re.search(rf"\b{re.escape(origin)}\b", haystack))
-        or bool(re.search(rf"\b{re.escape(destination)}\b", haystack))
-    )
-
-
-def fetch_via_playwright_isolated(
-    lazy_pw: _LazyPlaywright,
-    route: dict[str, Any],
-) -> tuple[list[ParsedItinerary], str, str, int, str, str, str]:
-    """Isolated per-route Playwright fallback navigating directly to `?q=...`."""
-    origin = str(route["origin"]).strip().upper()
-    destination = str(route["destination"]).strip().upper()
-    stops_bucket = route.get("stops_bucket")
-    natural_url = build_natural_query_url(route)
-
-    browser = lazy_pw.get_browser()
+    home_url = f"https://www.google.com/travel/flights?hl=en&gl=IN&curr={currency}"
     context: BrowserContext | None = None
     page: Page | None = None
-    final_url = natural_url
+    final_url = home_url
     title = ""
     li_count = 0
     body_snippet = ""
     screenshot_path = ""
+    ui_step = "init"
 
     try:
         context = browser.new_context(
@@ -1252,11 +1069,103 @@ def fetch_via_playwright_isolated(
             "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
         )
         page = context.new_page()
-        page.goto(natural_url, wait_until="domcontentloaded", timeout=30000)
-        handle_consent_if_present(page)
-        wait_for_flight_results(page, timeout_ms=22000)
 
-        final_url = page.url or natural_url
+        ui_step = "goto_home"
+        page.goto(home_url, wait_until="domcontentloaded", timeout=30000)
+        handle_consent_if_present(page)
+        page.wait_for_timeout(1200)
+
+        # Select trip type (default on Google Flights is Round trip)
+        if not return_str:
+            ui_step = "trip_type"
+            try:
+                trip_combo = page.locator(
+                    'div[role="combobox"]:has-text("Round trip"), button:has-text("Round trip")'
+                ).first
+                if trip_combo.is_visible(timeout=4000):
+                    trip_combo.click(timeout=5000)
+                    page.wait_for_timeout(300)
+                    one_way_opt = page.locator(
+                        '[role="option"]:has-text("One way"), li:has-text("One way")'
+                    ).first
+                    if one_way_opt.is_visible(timeout=3000):
+                        one_way_opt.click(timeout=5000)
+                        page.wait_for_timeout(300)
+            except Exception as exc:
+                ui_step = f"trip_type_warn:{type(exc).__name__}"
+
+        # Origin airport
+        ui_step = "origin"
+        _select_airport_option(
+            page,
+            'input[aria-label*="Where from" i], input[placeholder*="Where from" i]',
+            origin,
+        )
+
+        # Destination airport
+        ui_step = "destination"
+        _select_airport_option(
+            page,
+            'input[aria-label*="Where to" i], input[placeholder*="Where to" i]',
+            destination,
+        )
+
+        # Departure date (and optional return date)
+        ui_step = "departure_date"
+        _fill_date_input(
+            page,
+            'input[aria-label*="Departure" i], input[placeholder*="Departure" i]',
+            depart_str,
+        )
+
+        if return_str:
+            ui_step = "return_date"
+            _fill_date_input(
+                page,
+                'input[aria-label*="Return" i], input[placeholder*="Return" i]',
+                return_str,
+            )
+
+        # Close calendar overlay
+        try:
+            done_btn = page.locator('button:has-text("Done")').first
+            if done_btn.is_visible(timeout=1200):
+                done_btn.click(timeout=3000)
+                page.wait_for_timeout(250)
+            else:
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(200)
+        except Exception:
+            try:
+                page.keyboard.press("Escape")
+            except Exception:
+                pass
+
+        # Submit search
+        ui_step = "submit_search"
+        submitted = False
+        for sel in (
+            'button[aria-label="Search"]',
+            'button[aria-label*="Search" i]',
+            'button:has-text("Search")',
+        ):
+            try:
+                btn = page.locator(sel).first
+                if btn.is_visible(timeout=2000):
+                    btn.click(timeout=5000)
+                    submitted = True
+                    break
+            except Exception:
+                continue
+        if not submitted:
+            page.keyboard.press("Enter")
+
+        # Wait for hydrated flight results
+        ui_step = "wait_results"
+        wait_for_flight_results(page, timeout_ms=25000)
+
+        ui_step = "parse_results"
+        final_url = page.url or home_url
         try:
             title = page.title() or ""
         except Exception:
@@ -1289,6 +1198,8 @@ def fetch_via_playwright_isolated(
                 page.screenshot(path=screenshot_path, full_page=False)
             except Exception:
                 screenshot_path = ""
+        else:
+            ui_step = "ok"
 
         return (
             itineraries,
@@ -1297,7 +1208,32 @@ def fetch_via_playwright_isolated(
             li_count,
             body_snippet,
             screenshot_path,
-            "pw_q",
+            "pw_ui",
+            ui_step,
+        )
+    except Exception as exc:
+        final_url = (page.url if page is not None else home_url) or home_url
+        try:
+            title = (page.title() if page is not None else "") or ""
+        except Exception:
+            title = ""
+        try:
+            if page is not None:
+                os.makedirs("worker", exist_ok=True)
+                screenshot_path = os.path.join("worker", f"debug_{origin}_{destination}.png")
+                page.screenshot(path=screenshot_path, full_page=False)
+        except Exception:
+            screenshot_path = ""
+        body_snippet = f"[ui_error:{ui_step}] {type(exc).__name__}: {str(exc)[:180]}"
+        return (
+            [],
+            final_url,
+            title,
+            li_count,
+            body_snippet,
+            screenshot_path,
+            "pw_ui",
+            ui_step,
         )
     finally:
         if page is not None:
@@ -1314,10 +1250,10 @@ def fetch_via_playwright_isolated(
 
 def poll_single_route(
     conn: psycopg.Connection[dict[str, Any]],
-    lazy_pw: _LazyPlaywright,
+    browser: Browser,
     route: dict[str, Any],
 ) -> None:
-    """Fetch fares via fli (primary) with lazy isolated Playwright fallback and persist SCD-2."""
+    """Fetch fares via isolated per-route Playwright UI automation and persist SCD-2."""
     route_id = str(route["route_id"])
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
@@ -1338,25 +1274,21 @@ def poll_single_route(
     li_count = 0
     body_snippet = ""
     screenshot_path = ""
-    source_layer = "fli_rpc"
-    via = "fli"
-    fli_err: str | None = None
+    source_layer = SOURCE_LAYER
+    via = "pw_ui"
+    ui_step = "init"
 
     try:
-        itineraries, source_layer, via, fli_err = fetch_via_fli(route)
-
-        if not itineraries:
-            (
-                itineraries,
-                final_url,
-                page_title,
-                li_count,
-                body_snippet,
-                screenshot_path,
-                via,
-            ) = fetch_via_playwright_isolated(lazy_pw, route)
-            source_layer = "playwright_gf"
-
+        (
+            itineraries,
+            final_url,
+            page_title,
+            li_count,
+            body_snippet,
+            screenshot_path,
+            via,
+            ui_step,
+        ) = fetch_via_playwright_ui(browser, route)
         latency_ms = int(round((time.perf_counter() - started) * 1000))
     except Exception as exc:
         latency_ms = int(round((time.perf_counter() - started) * 1000))
@@ -1391,10 +1323,9 @@ def poll_single_route(
                     (run_id, route_id, now_utc, "error"[:20], latency_ms, WORKER_REGION[:24]),
                 )
 
-        fli_note = f" | fli_err={fli_err[:120]}" if fli_err else ""
         print(
             f"[ERROR] {origin}->{destination} ({depart_str}) | "
-            f"latency={latency_ms}ms | fails={fails}{fli_note} | "
+            f"latency={latency_ms}ms | fails={fails} | ui_step={ui_step} | "
             f"{type(exc).__name__} at {location}: {exc}"
         )
         return
@@ -1432,10 +1363,9 @@ def poll_single_route(
 
         display_url = (final_url or "")[:260]
         clean_title = (page_title or "").replace("\n", " ").strip()[:120]
-        fli_note = f" | fli_err={fli_err[:120]}" if fli_err else ""
         print(
             f"[EMPTY] {origin}->{destination} ({depart_str}) | "
-            f"latency={latency_ms}ms | fails={fails}{fli_note} | "
+            f"latency={latency_ms}ms | fails={fails} | ui_step={ui_step} | "
             f"li={li_count} | screenshot={screenshot_path or 'none'} | "
             f"final_url={display_url} | title={clean_title!r} | "
             f"body={body_snippet!r}"
@@ -1549,12 +1479,11 @@ def poll_single_route(
             )
 
     cheapest = itineraries[0]
-    fli_note = f" | fli_err={fli_err[:120]}" if fli_err else ""
     print(
         f"[OK] {origin}->{destination} ({depart_str}) | "
         f"cheapest=INR {cheapest.price_inr:,} ({cheapest.airline_code}) | "
         f"inserted={inserted_count} unchanged={unchanged_count} | "
-        f"via={via} | source={source_layer}{fli_note} | "
+        f"via={via} | source={source_layer} | "
         f"latency={latency_ms}ms | next=+{next_hours}h"
     )
 
@@ -1625,22 +1554,35 @@ def main() -> int:
         routes = fetch_due_routes(conn, force=bool(args.force), limit=limit)
         print(
             f"AviaLedger Poller starting: {len(routes)} route(s) queued "
-            f"(force={bool(args.force)}, limit={limit}, region={WORKER_REGION}, primary=fli_rpc, fallback=playwright_gf)"
+            f"(force={bool(args.force)}, limit={limit}, region={WORKER_REGION}, source={SOURCE_LAYER}, via=pw_ui)"
         )
 
         if not routes:
             print("AviaLedger Poller completed (no routes due).")
             return 0
 
-        lazy_pw = _LazyPlaywright()
+        playwright = sync_playwright().start()
+        browser: Browser | None = None
         try:
+            browser = playwright.chromium.launch(
+                headless=True,
+                args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
+            )
             for idx, route in enumerate(routes):
                 if idx > 0:
                     delay = random.uniform(JITTER_MIN_SEC, JITTER_MAX_SEC)
                     time.sleep(delay)
-                poll_single_route(conn, lazy_pw, route)
+                poll_single_route(conn, browser, route)
         finally:
-            lazy_pw.close()
+            if browser is not None:
+                try:
+                    browser.close()
+                except Exception:
+                    pass
+            try:
+                playwright.stop()
+            except Exception:
+                pass
 
     print("AviaLedger Poller completed.")
     return 0
