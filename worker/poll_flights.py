@@ -335,8 +335,48 @@ def backoff_interval_hours(consecutive_fails: int) -> int:
     return min(24, 2 ** min(consecutive_fails, 4))
 
 
+def build_natural_query_url(route: dict[str, Any]) -> str:
+    """Build Google Flights plain-English `q=` search URL."""
+    origin = str(route["origin"]).strip().upper()
+    destination = str(route["destination"]).strip().upper()
+    depart_val = route["depart_date"]
+    depart_str = (
+        depart_val.isoformat()
+        if isinstance(depart_val, date)
+        else str(depart_val)[:10]
+    )
+
+    return_val = route.get("return_date")
+    return_str = (
+        return_val.isoformat()
+        if isinstance(return_val, date)
+        else (str(return_val)[:10] if return_val else None)
+    )
+
+    if return_str:
+        query_text = f"Flights from {origin} to {destination} on {depart_str} through {return_str}"
+    else:
+        query_text = f"One-way flights from {origin} to {destination} on {depart_str}"
+
+    cabin_key = str(route.get("cabin") or "ECONOMY").strip().upper()
+    cabin_phrases = {
+        "PREMIUM_ECONOMY": "premium economy",
+        "BUSINESS": "business class",
+        "FIRST": "first class",
+    }
+    if cabin_key in cabin_phrases:
+        query_text = f"{query_text} {cabin_phrases[cabin_key]}"
+
+    currency = str(route.get("currency") or "INR").strip().upper()
+    encoded_q = urllib.parse.quote(query_text, safe="")
+    return (
+        f"https://www.google.com/travel/flights/search"
+        f"?q={encoded_q}&hl=en&gl=IN&curr={currency}"
+    )
+
+
 def resolve_google_flights_url(query: Any, currency: str = "INR") -> str | None:
-    """Build the Google Flights search URL with Protobuf tfs= encoding."""
+    """Build fallback Google Flights search URL with unpadded tfs= (no tfu=)."""
     curr = (currency or "INR").strip().upper()
 
     as_b64 = getattr(query, "as_b64", None)
@@ -344,11 +384,12 @@ def resolve_google_flights_url(query: Any, currency: str = "INR") -> str | None:
         try:
             b64_raw = as_b64()
             b64_str = b64_raw.decode("utf-8") if isinstance(b64_raw, bytes) else str(b64_raw)
+            b64_str = b64_str.rstrip("=")
             if b64_str:
                 tfs = urllib.parse.quote(b64_str, safe="")
                 return (
-                    f"https://www.google.com/travel/flights/search?tfs={tfs}"
-                    f"&hl=en&gl=IN&curr={curr}&tfu=EgQIABABIgA"
+                    f"https://www.google.com/travel/flights/search"
+                    f"?tfs={tfs}&hl=en&gl=IN&curr={curr}"
                 )
         except Exception:
             pass
@@ -498,20 +539,49 @@ def handle_consent_if_present(page: Page) -> None:
             continue
 
 
+def is_blank_homepage_title(title: str) -> bool:
+    """Detect Google Flights blank landing page title."""
+    return "find cheap flights worldwide" in (title or "").lower()
+
+
 def fetch_via_playwright(
     context: BrowserContext,
-    url: str,
     route: dict[str, Any],
-) -> tuple[list[ParsedItinerary], str, str]:
+) -> tuple[list[ParsedItinerary], str, str, int, str, str]:
     """Render Google Flights in headless Chromium and extract top-3 itineraries."""
+    origin = str(route["origin"]).strip().upper()
+    destination = str(route["destination"]).strip().upper()
+    currency = str(route.get("currency") or "INR").strip().upper()
     stops_bucket = route.get("stops_bucket")
+
+    natural_url = build_natural_query_url(route)
     page = context.new_page()
-    final_url = url
+    final_url = natural_url
     title = ""
+    li_count = 0
+    body_snippet = ""
+    screenshot_path = ""
 
     try:
-        page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        page.goto(natural_url, wait_until="domcontentloaded", timeout=30000)
         handle_consent_if_present(page)
+        page.wait_for_timeout(3000)
+
+        try:
+            title = page.title() or ""
+        except Exception:
+            title = ""
+
+        # If natural-language q= URL landed on the blank homepage, try unpadded tfs= URL once
+        if is_blank_homepage_title(title):
+            try:
+                query = build_flight_query(route)
+                tfs_url = resolve_google_flights_url(query, currency=currency)
+                if tfs_url:
+                    page.goto(tfs_url, wait_until="domcontentloaded", timeout=30000)
+                    handle_consent_if_present(page)
+            except Exception:
+                pass
 
         result_selector = (
             'li.pIav2d, [role="listitem"], '
@@ -528,32 +598,32 @@ def fetch_via_playwright(
         # Allow dynamic prices to finish hydrating
         page.wait_for_timeout(1500)
 
-        final_url = page.url or url
+        final_url = page.url or natural_url
         try:
             title = page.title() or ""
         except Exception:
             title = ""
 
-        # Layer 1 (Primary): Accessible aria-label & rendered card text
+        # Layer 1 (Primary): Accessible aria-label & rendered li / card innerText
         raw_cards: list[dict[str, str]] = page.evaluate(
             """() => {
                 const seen = new Set();
                 const out = [];
-                const push = (el) => {
+                const priceRe = /₹\\s?[\\d,]+|INR\\s?[\\d,]+|indian\\s+rupees?/i;
+                const push = (el, ariaOverride) => {
                     if (!el || seen.has(el)) return;
                     seen.add(el);
-                    const aria = el.getAttribute("aria-label") || "";
+                    const aria = ariaOverride !== undefined ? ariaOverride : (el.getAttribute("aria-label") || "");
                     const text = el.innerText || "";
                     if (aria || text) out.push({ aria, text });
                 };
 
-                document.querySelectorAll("li.pIav2d, [role='listitem']").forEach((el) => {
+                document.querySelectorAll("li.pIav2d, [role='listitem'], li").forEach((el) => {
                     const nested = el.querySelector("[aria-label*='rupees' i], [aria-label*='INR' i], [aria-label*='₹']");
                     const aria = (nested && nested.getAttribute("aria-label")) || el.getAttribute("aria-label") || "";
                     const text = el.innerText || "";
-                    if (aria || text) {
-                        seen.add(el);
-                        out.push({ aria, text });
+                    if (priceRe.test(aria) || priceRe.test(text)) {
+                        push(el, aria);
                     }
                 });
 
@@ -594,7 +664,26 @@ def fetch_via_playwright(
             html = page.content()
             itineraries = parse_ds1_payload(html, stops_bucket=stops_bucket)
 
-        return itineraries, final_url, title
+        if not itineraries:
+            try:
+                li_count = int(page.evaluate("() => document.querySelectorAll('li').length"))
+            except Exception:
+                li_count = 0
+            try:
+                raw_body = page.evaluate(
+                    "() => (document.body && document.body.innerText) ? document.body.innerText : ''"
+                )
+                body_snippet = re.sub(r"\s+", " ", str(raw_body or "")).strip()[:240]
+            except Exception:
+                body_snippet = ""
+            try:
+                os.makedirs("worker", exist_ok=True)
+                screenshot_path = os.path.join("worker", f"debug_{origin}_{destination}.png")
+                page.screenshot(path=screenshot_path, full_page=False)
+            except Exception:
+                screenshot_path = ""
+
+        return itineraries, final_url, title, li_count, body_snippet, screenshot_path
     finally:
         try:
             page.close()
@@ -791,14 +880,19 @@ def poll_single_route(
     now_utc = datetime.now(timezone.utc)
     final_url = ""
     page_title = ""
+    li_count = 0
+    body_snippet = ""
+    screenshot_path = ""
 
     try:
-        query = build_flight_query(route)
-        url = resolve_google_flights_url(query, currency=currency)
-        if not url:
-            raise ValueError("Unable to encode Google Flights URL from query")
-
-        itineraries, final_url, page_title = fetch_via_playwright(context, url, route)
+        (
+            itineraries,
+            final_url,
+            page_title,
+            li_count,
+            body_snippet,
+            screenshot_path,
+        ) = fetch_via_playwright(context, route)
         latency_ms = int(round((time.perf_counter() - started) * 1000))
     except Exception as exc:
         latency_ms = int(round((time.perf_counter() - started) * 1000))
@@ -871,12 +965,14 @@ def poll_single_route(
                     (run_id, route_id, now_utc, "empty"[:20], latency_ms, WORKER_REGION[:24]),
                 )
 
-        short_url = (final_url or "")[:90]
-        clean_title = (page_title or "").replace("\n", " ").strip()[:80]
+        display_url = (final_url or "")[:260]
+        clean_title = (page_title or "").replace("\n", " ").strip()[:120]
         print(
             f"[EMPTY] {origin}->{destination} ({depart_str}) | "
             f"latency={latency_ms}ms | fails={fails} | "
-            f"final_url={short_url} | title={clean_title!r}"
+            f"li={li_count} | screenshot={screenshot_path or 'none'} | "
+            f"final_url={display_url} | title={clean_title!r} | "
+            f"body={body_snippet!r}"
         )
         return
 
@@ -1081,6 +1177,10 @@ def main() -> int:
                 timezone_id="Asia/Kolkata",
                 viewport={"width": 1366, "height": 900},
                 user_agent=CHROME_USER_AGENT,
+                extra_http_headers={"Accept-Language": "en-IN,en;q=0.9"},
+            )
+            context.add_init_script(
+                "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
             )
 
             for idx, route in enumerate(routes):

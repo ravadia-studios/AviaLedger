@@ -46,3 +46,12 @@ jobs:
           else
             python worker/poll_flights.py
           fi
+
+      - name: Upload empty-run debug screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: poller-debug-screenshots
+          path: worker/debug_*.png
+          if-no-files-found: ignore
+          retention-days: 3
