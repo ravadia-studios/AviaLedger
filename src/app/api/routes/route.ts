@@ -13,7 +13,7 @@ import {
 } from "@/lib/db/bootstrap";
 import { getSql } from "@/lib/db/neon";
 import { addRouteSchema } from "@/lib/validation/routeSchema";
-import type { PollRun, PriceInterval } from "@/lib/types";
+import type { PollRun, PriceInterval, TrackedRoute } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -23,15 +23,73 @@ function sanitizeError(err: unknown): string {
   return message.replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted-db-url]");
 }
 
+function toIsoOrNull(value: unknown): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (value instanceof Date) return value.toISOString();
+  const parsed = new Date(String(value));
+  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toISOString();
+}
+
+function enrichRoutesWithStats(
+  routes: TrackedRoute[],
+  intervals: PriceInterval[],
+  lastCheckedByRouteId?: Map<string, string | null>
+): TrackedRoute[] {
+  const byRoute = new Map<string, PriceInterval[]>();
+  for (const iv of intervals) {
+    const list = byRoute.get(iv.routeId);
+    if (list) list.push(iv);
+    else byRoute.set(iv.routeId, [iv]);
+  }
+
+  return routes.map((route) => {
+    const list = byRoute.get(route.routeId) ?? [];
+    let low: PriceInterval | null = null;
+    let high: PriceInterval | null = null;
+    let activeCheapest: PriceInterval | null = null;
+    let latest: PriceInterval | null = null;
+
+    for (const iv of list) {
+      if (!low || iv.priceInr < low.priceInr) low = iv;
+      if (!high || iv.priceInr > high.priceInr) high = iv;
+      if (iv.validTo === null) {
+        if (
+          !activeCheapest ||
+          iv.priceInr < activeCheapest.priceInr ||
+          (iv.priceInr === activeCheapest.priceInr &&
+            iv.validFrom > activeCheapest.validFrom)
+        ) {
+          activeCheapest = iv;
+        }
+      }
+      if (!latest || iv.validFrom > latest.validFrom) latest = iv;
+    }
+
+    const best = activeCheapest ?? latest;
+    return {
+      ...route,
+      historicalLowInr: low ? low.priceInr : null,
+      historicalLowAt: low ? low.validFrom : null,
+      historicalHighInr: high ? high.priceInr : null,
+      historicalHighAt: high ? high.validFrom : null,
+      latestSourceLayer: best ? best.sourceLayer : null,
+      lastCheckedAt: lastCheckedByRouteId?.get(route.routeId) ?? null,
+    };
+  });
+}
+
 export async function GET() {
   const sql = getSql();
   if (!sql) {
-    return NextResponse.json({
-      source: "mock",
-      routes: SEEDED_ROUTES,
-      intervals: SEEDED_INTERVALS,
-      pollRuns: SEEDED_POLL_RUNS,
-    });
+    return NextResponse.json(
+      {
+        source: "mock",
+        routes: enrichRoutesWithStats(SEEDED_ROUTES, SEEDED_INTERVALS),
+        intervals: SEEDED_INTERVALS,
+        pollRuns: SEEDED_POLL_RUNS,
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   }
 
   try {
@@ -56,27 +114,43 @@ export async function GET() {
       `,
     ]);
 
-    const routes = routeRows.map((row) =>
+    const rawRoutes = routeRows.map((row) =>
       mapRouteRow(row as Record<string, unknown>)
     );
+    const lastCheckedByRouteId = new Map<string, string | null>();
+    for (const row of routeRows) {
+      const rec = row as Record<string, unknown>;
+      lastCheckedByRouteId.set(
+        String(rec.route_id ?? ""),
+        toIsoOrNull(rec.last_checked_at)
+      );
+    }
     const routePairById = new Map<string, string>();
-    for (const r of routes) {
+    for (const r of rawRoutes) {
       routePairById.set(r.routeId, `${r.origin}-${r.destination}`);
     }
 
     const intervals = intervalRows.map((row) =>
       mapIntervalRow(row as Record<string, unknown>)
     );
+    const routes = enrichRoutesWithStats(
+      rawRoutes,
+      intervals,
+      lastCheckedByRouteId
+    );
     const pollRuns = pollRows.map((row) =>
       mapPollRunRow(row as Record<string, unknown>, routePairById)
     );
 
-    return NextResponse.json({
-      source: "neon",
-      routes,
-      intervals,
-      pollRuns,
-    });
+    return NextResponse.json(
+      {
+        source: "neon",
+        routes,
+        intervals,
+        pollRuns,
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: sanitizeError(err) },

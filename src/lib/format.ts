@@ -23,6 +23,15 @@ const IST_DATETIME_FORMATTER = new Intl.DateTimeFormat("en-IN", {
   hour12: false,
 });
 
+const IST_DATETIME_12H_FORMATTER = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "2-digit",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: true,
+});
+
 const IST_DATE_SHORT_FORMATTER = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",
   day: "2-digit",
@@ -76,6 +85,33 @@ export function formatIstDateTime(iso: string | null): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   return `${IST_DATETIME_FORMATTER.format(d)} IST`;
+}
+
+export function formatIstDateTime12h(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return `${IST_DATETIME_12H_FORMATTER.format(d)} IST`;
+}
+
+export function formatSourceLayerBadge(
+  sourceLayer: string | null | undefined
+): string {
+  if (!sourceLayer) return "—";
+  const raw = String(sourceLayer).trim();
+  if (!raw) return "—";
+  switch (raw) {
+    case "serpapi_gf":
+      return "SerpApi";
+    case "playwright_gf":
+      return "Playwright";
+    case "google_flights_ssr":
+      return "SSR";
+    case "GOOGLE_FLIGHTS_WEB":
+      return "Web";
+    default:
+      return raw;
+  }
 }
 
 export function formatDisplayDate(isoDate: string): string {

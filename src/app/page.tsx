@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
 import { FlightLookupBar } from "@/components/routes/FlightLookupBar";
+import { PollerStatusStrip } from "@/components/routes/PollerStatusStrip";
 import {
   DeviationPill,
   KpiCard,
@@ -26,7 +27,9 @@ import {
   formatDisplayDate,
   formatDuration,
   formatIstDateTime,
+  formatIstDateTime12h,
   formatSignedPct,
+  formatSourceLayerBadge,
 } from "@/lib/format";
 import type { StopsBucket } from "@/lib/types";
 
@@ -158,6 +161,9 @@ export default function OverviewPage() {
           Track Route
         </button>
       </div>
+
+      {/* Live Poller Status Strip */}
+      <PollerStatusStrip />
 
       {/* Inline Glass Route Search & Filter Bar */}
       <section className="glass-panel rounded-xl p-3.5">
@@ -392,8 +398,13 @@ export default function OverviewPage() {
                         <div className="font-mono text-sm font-semibold tabular-nums text-zinc-100">
                           {formatCompactInr(metrics.currentPriceInr)}
                         </div>
-                        <div className="mt-0.5 font-mono text-[10px] tabular-nums text-zinc-500">
-                          typ {formatCompactInr(route.slot5TypicalInr)}
+                        <div className="mt-0.5 flex items-center justify-end gap-1.5 font-mono text-[10px] tabular-nums text-zinc-500">
+                          <span>typ {formatCompactInr(route.slot5TypicalInr)}</span>
+                          <span className="rounded border border-[#00B8EE]/25 bg-[#00B8EE]/10 px-1 text-[#38BDF8]">
+                            {formatSourceLayerBadge(
+                              route.latestSourceLayer ?? best?.sourceLayer
+                            )}
+                          </span>
                         </div>
                       </td>
 
@@ -405,7 +416,27 @@ export default function OverviewPage() {
                       </td>
 
                       <td className="py-3.5 px-3 whitespace-nowrap">
-                        {lowest ? (
+                        {route.historicalLowInr !== undefined &&
+                        route.historicalLowInr !== null ? (
+                          <div>
+                            <div className="font-mono text-[11px] font-semibold tabular-nums text-[#10B981]">
+                              Low {formatCompactInr(route.historicalLowInr)}
+                              <span className="ml-1 font-normal text-[10px] text-zinc-400">
+                                ({formatIstDateTime12h(route.historicalLowAt)})
+                              </span>
+                            </div>
+                            <div className="mt-0.5 font-mono text-[10px] tabular-nums text-zinc-400">
+                              High{" "}
+                              {route.historicalHighInr !== undefined &&
+                              route.historicalHighInr !== null
+                                ? formatCompactInr(route.historicalHighInr)
+                                : "—"}
+                              {route.historicalHighAt
+                                ? ` (${formatIstDateTime12h(route.historicalHighAt)})`
+                                : ""}
+                            </div>
+                          </div>
+                        ) : lowest ? (
                           <div>
                             <div className="font-mono text-xs font-semibold tabular-nums text-[#10B981]">
                               {formatCompactInr(lowest.priceInr)}

@@ -2,7 +2,14 @@ export type CurrencyCode = "INR";
 export type PosCountry = "IN";
 export type StopsBucket = "ANY" | "NONSTOP" | "ONE_STOP";
 export type CabinClass = "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS";
-export type SourceLayer = "GOOGLE_FLIGHTS_WEB" | "GRPC_BATCH" | "SLOT5_BACKFILL";
+export type SourceLayer =
+  | "GOOGLE_FLIGHTS_WEB"
+  | "GRPC_BATCH"
+  | "SLOT5_BACKFILL"
+  | "serpapi_gf"
+  | "playwright_gf"
+  | "google_flights_ssr"
+  | (string & {});
 export type PollStatus =
   | "OK"
   | "EMPTY_PARSE"
@@ -50,6 +57,12 @@ export interface TrackedRoute {
   slot5LowInr: number;
   slot5HighInr: number;
   dailyHistory: DailyBaselinePoint[];
+  historicalLowInr?: number | null;
+  historicalLowAt?: string | null;
+  historicalHighInr?: number | null;
+  historicalHighAt?: string | null;
+  latestSourceLayer?: string | null;
+  lastCheckedAt?: string | null;
 }
 
 /**

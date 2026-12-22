@@ -27,6 +27,9 @@ import {
   formatDisplayDate,
   formatDuration,
   formatIstDateTime,
+  formatIstDateTime12h,
+  formatSourceLayerBadge,
+  formatStopsCount,
 } from "@/lib/format";
 
 export default function RouteTelemetryPage() {
@@ -81,6 +84,18 @@ export default function RouteTelemetryPage() {
   );
 
   const lowest = metrics.lowestWindow;
+
+  const ledgerRows = useMemo(() => {
+    const newestFirst = [...intervals].sort(
+      (a, b) =>
+        new Date(b.validFrom).getTime() - new Date(a.validFrom).getTime()
+    );
+    return newestFirst.map((iv, idx) => {
+      const prev = newestFirst[idx + 1] ?? null;
+      const deltaInr = prev ? iv.priceInr - prev.priceInr : null;
+      return { iv, deltaInr };
+    });
+  }, [intervals]);
 
   return (
     <div className="space-y-6">
@@ -166,11 +181,22 @@ export default function RouteTelemetryPage() {
           label="Current Best Fare"
           value={formatCompactInr(metrics.currentPriceInr)}
           subtext={
-            <span className="flex items-center gap-2">
+            <span className="flex flex-wrap items-center gap-2">
               <DeviationPill pct={metrics.pctVsTypical} />
+              <span className="rounded border border-[#00B8EE]/30 bg-[#00B8EE]/10 px-1.5 py-0.5 font-mono text-[10px] text-[#38BDF8]">
+                {formatSourceLayerBadge(
+                  route.latestSourceLayer ??
+                    metrics.currentBestInterval?.sourceLayer
+                )}
+              </span>
               <span className="text-zinc-500">
                 {metrics.currentBestInterval?.flightNumbers ?? "—"}
               </span>
+              {route.lastCheckedAt && (
+                <span className="font-mono text-[10px] text-zinc-500">
+                  · {formatIstDateTime12h(route.lastCheckedAt)}
+                </span>
+              )}
             </span>
           }
           accentColor={metrics.pctVsTypical <= -10 ? "emerald" : "neutral"}
@@ -187,10 +213,34 @@ export default function RouteTelemetryPage() {
           accentColor="neutral"
         />
         <KpiCard
-          label="Lowest Recorded Window"
-          value={lowest ? formatCompactInr(lowest.priceInr) : "—"}
+          label="Historical Low / High"
+          value={
+            route.historicalLowInr !== undefined &&
+            route.historicalLowInr !== null
+              ? formatCompactInr(route.historicalLowInr)
+              : lowest
+                ? formatCompactInr(lowest.priceInr)
+                : "—"
+          }
           subtext={
-            lowest ? (
+            route.historicalLowInr !== undefined &&
+            route.historicalLowInr !== null ? (
+              <span className="flex flex-col gap-0.5 font-mono text-[10px] tabular-nums">
+                <span>
+                  Low: {formatIstDateTime12h(route.historicalLowAt)}
+                </span>
+                <span>
+                  High:{" "}
+                  {route.historicalHighInr !== undefined &&
+                  route.historicalHighInr !== null
+                    ? formatCompactInr(route.historicalHighInr)
+                    : "—"}{" "}
+                  {route.historicalHighAt
+                    ? `(${formatIstDateTime12h(route.historicalHighAt)})`
+                    : ""}
+                </span>
+              </span>
+            ) : lowest ? (
               <span className="font-mono text-[11px] tabular-nums">
                 {formatIstDateTime(lowest.startedAt)} →{" "}
                 {lowest.endedAt ? formatIstDateTime(lowest.endedAt) : "Now"} (
@@ -344,6 +394,102 @@ export default function RouteTelemetryPage() {
               </tbody>
             </table>
           </div>
+        </div>
+      </section>
+
+      {/* SCD Type 2 Price Change Ledger */}
+      <section className="glass-panel rounded-xl overflow-hidden">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-4 border-b border-white/[0.08]">
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-100">
+              Price Change Ledger (SCD Type 2)
+            </h2>
+            <p className="text-[11px] text-zinc-400">
+              Newest-first fare interval transitions with IST validity windows, INR delta, and source layer.
+            </p>
+          </div>
+          <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] tabular-nums text-zinc-400">
+            {ledgerRows.length} rows
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[780px]">
+            <thead>
+              <tr className="border-b border-white/[0.07] bg-white/[0.015] text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                <th className="py-2.5 pl-4 pr-2">Valid From (IST)</th>
+                <th className="py-2.5 px-2">Valid To (IST)</th>
+                <th className="py-2.5 px-2 text-right">Fare ₹</th>
+                <th className="py-2.5 px-2 text-right">Delta</th>
+                <th className="py-2.5 px-2">Airline / Stops</th>
+                <th className="py-2.5 pl-2 pr-4 text-right">Source</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/[0.05] text-xs">
+              {ledgerRows.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={6}
+                    className="py-10 px-4 text-center text-zinc-400"
+                  >
+                    No SCD Type 2 price intervals recorded yet.
+                  </td>
+                </tr>
+              ) : (
+                ledgerRows.map(({ iv, deltaInr }) => (
+                  <tr
+                    key={iv.intervalId}
+                    className="hover:bg-white/[0.02] transition-colors"
+                  >
+                    <td className="py-2.5 pl-4 pr-2 font-mono text-[11px] tabular-nums text-zinc-200 whitespace-nowrap">
+                      {formatIstDateTime12h(iv.validFrom)}
+                    </td>
+                    <td className="py-2.5 px-2 font-mono text-[11px] tabular-nums whitespace-nowrap">
+                      {iv.validTo ? (
+                        <span className="text-zinc-400">
+                          {formatIstDateTime12h(iv.validTo)}
+                        </span>
+                      ) : (
+                        <span className="rounded border border-[#10B981]/35 bg-[#10B981]/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-[#34D399]">
+                          Active
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono text-xs font-semibold tabular-nums text-zinc-100 whitespace-nowrap">
+                      {formatCompactInr(iv.priceInr)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono text-[11px] tabular-nums whitespace-nowrap">
+                      {deltaInr === null || deltaInr === 0 ? (
+                        <span className="text-zinc-500">—</span>
+                      ) : deltaInr < 0 ? (
+                        <span className="text-[#34D399]">
+                          -{formatCompactInr(Math.abs(deltaInr))}
+                        </span>
+                      ) : (
+                        <span className="text-[#F87171]">
+                          +{formatCompactInr(deltaInr)}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-2 text-zinc-300 whitespace-nowrap">
+                      <span className="font-mono text-[11px] font-medium text-zinc-200">
+                        {iv.airlineCode}
+                      </span>
+                      <span className="text-zinc-600 mx-1.5">·</span>
+                      <span className="text-[11px] text-zinc-400">
+                        {formatStopsCount(iv.stops)}
+                      </span>
+                    </td>
+                    <td className="py-2.5 pl-2 pr-4 text-right whitespace-nowrap">
+                      <span className="rounded border border-[#00B8EE]/30 bg-[#00B8EE]/10 px-1.5 py-0.5 font-mono text-[10px] text-[#38BDF8]">
+                        {formatSourceLayerBadge(iv.sourceLayer)}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </section>
 
