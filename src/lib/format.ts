@@ -1,0 +1,175 @@
+import type { StopsBucket } from "@/lib/types";
+
+const INR_FORMATTER = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 0,
+});
+
+const IST_TIME_FORMATTER = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
+
+const IST_DATETIME_FORMATTER = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "2-digit",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+const IST_DATE_SHORT_FORMATTER = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+});
+
+const IST_DAY_HOUR_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  timeZone: "Asia/Kolkata",
+  weekday: "short",
+  hour: "2-digit",
+  hour12: false,
+});
+
+export function formatInr(amount: number): string {
+  return INR_FORMATTER.format(Math.round(amount));
+}
+
+export function formatCompactInr(amount: number): string {
+  const rounded = Math.round(amount);
+  return `₹${rounded.toLocaleString("en-IN")}`;
+}
+
+export function formatSignedPct(pct: number, digits = 1): string {
+  const sign = pct > 0 ? "+" : "";
+  return `${sign}${pct.toFixed(digits)}%`;
+}
+
+export function formatDuration(minutes: number): string {
+  if (!Number.isFinite(minutes) || minutes <= 0) return "0m";
+  const rounded = Math.round(minutes);
+  const days = Math.floor(rounded / 1440);
+  const hours = Math.floor((rounded % 1440) / 60);
+  const mins = rounded % 60;
+
+  if (days > 0) {
+    return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  }
+  if (hours > 0) {
+    return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
+  }
+  return `${mins}m`;
+}
+
+export function formatIstClock(date: Date): string {
+  return `${IST_TIME_FORMATTER.format(date)} IST`;
+}
+
+export function formatIstDateTime(iso: string | null): string {
+  if (!iso) return "Active";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+  return `${IST_DATETIME_FORMATTER.format(d)} IST`;
+}
+
+export function formatDisplayDate(isoDate: string): string {
+  const d = new Date(`${isoDate}T00:00:00+05:30`);
+  if (Number.isNaN(d.getTime())) return isoDate;
+  return IST_DATE_SHORT_FORMATTER.format(d);
+}
+
+export function formatStopsLabel(stopsBucket: StopsBucket): string {
+  switch (stopsBucket) {
+    case "NONSTOP":
+      return "Nonstop";
+    case "ONE_STOP":
+      return "1-Stop";
+    default:
+      return "Any Stops";
+  }
+}
+
+export function formatStopsCount(stops: number): string {
+  if (stops === 0) return "Nonstop";
+  if (stops === 1) return "1 stop";
+  return `${stops} stops`;
+}
+
+export function getIstWeekdayAndHour(iso: string): {
+  dayIndex: number;
+  hourIst: number;
+} {
+  const parts = IST_DAY_HOUR_FORMATTER.formatToParts(new Date(iso));
+  const weekday = parts.find((p) => p.type === "weekday")?.value ?? "Mon";
+  const rawHour = Number(parts.find((p) => p.type === "hour")?.value ?? "0");
+  const hourIst = rawHour === 24 ? 0 : rawHour;
+
+  const weekdayMap: Record<string, number> = {
+    Mon: 0,
+    Tue: 1,
+    Wed: 2,
+    Thu: 3,
+    Fri: 4,
+    Sat: 5,
+    Sun: 6,
+  };
+
+  return {
+    dayIndex: weekdayMap[weekday] ?? 0,
+    hourIst: Math.max(0, Math.min(23, hourIst)),
+  };
+}
+
+export function normalizeRouteKey(
+  origin: string,
+  destination: string,
+  departDate: string,
+  stopsBucket: StopsBucket
+): string {
+  const orig = origin.trim().toUpperCase();
+  const dest = destination.trim().toUpperCase();
+  return `${orig}-${dest}:${departDate}:${stopsBucket}:ECONOMY:IN:INR`;
+}
+
+export function buildRouteSlug(
+  origin: string,
+  destination: string,
+  departDate: string
+): string {
+  return `${origin.trim().toLowerCase()}-${destination.trim().toLowerCase()}-${departDate}`;
+}
+
+export function buildGoogleFlightsUrl(
+  origin: string,
+  destination: string,
+  departDate: string,
+  stopsBucket: StopsBucket
+): string {
+  const stopsText =
+    stopsBucket === "NONSTOP"
+      ? "nonstop"
+      : stopsBucket === "ONE_STOP"
+        ? "1 stop"
+        : "";
+  const query = [
+    "Flights",
+    "to",
+    destination.toUpperCase(),
+    "from",
+    origin.toUpperCase(),
+    "on",
+    departDate,
+    "oneway",
+    stopsText,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return `https://www.google.com/travel/flights?q=${encodeURIComponent(query)}&curr=INR&gl=IN&hl=en-IN`;
+}
