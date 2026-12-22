@@ -8,6 +8,7 @@ or empty polls.
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import random
@@ -335,8 +336,100 @@ def backoff_interval_hours(consecutive_fails: int) -> int:
     return min(24, 2 ** min(consecutive_fails, 4))
 
 
+def _varint(value: int) -> bytes:
+    """Encode a non-negative integer as an unsigned protobuf varint."""
+    n = max(0, int(value))
+    out = bytearray()
+    while n >= 0x80:
+        out.append((n & 0x7F) | 0x80)
+        n >>= 7
+    out.append(n)
+    return bytes(out)
+
+
+def _ld(field_num: int, payload: bytes) -> bytes:
+    """Encode a length-delimited protobuf field (wire type 2)."""
+    return _varint((field_num << 3) | 2) + _varint(len(payload)) + payload
+
+
+def _encode_place(airport_iata: str) -> bytes:
+    """Encode a Google Flights Place message (type=1 airport + IATA string)."""
+    iata_bytes = airport_iata.strip().upper().encode("utf-8")
+    return _varint((1 << 3) | 0) + _varint(1) + _ld(2, iata_bytes)
+
+
+def _encode_leg(depart_str: str, origin: str, destination: str) -> bytes:
+    """Encode one Google Flights leg message (field 3)."""
+    return (
+        _ld(2, depart_str.encode("utf-8"))
+        + _ld(13, _encode_place(origin))
+        + _ld(14, _encode_place(destination))
+    )
+
+
+def encode_tfs_protobuf(route: dict[str, Any]) -> str:
+    """Encode Google Flights' canonical CBwQAh... `tfs=` protobuf using stdlib only."""
+    origin = str(route["origin"]).strip().upper()
+    destination = str(route["destination"]).strip().upper()
+    depart_val = route["depart_date"]
+    depart_str = (
+        depart_val.isoformat()
+        if isinstance(depart_val, date)
+        else str(depart_val)[:10]
+    )
+
+    return_val = route.get("return_date")
+    return_str = (
+        return_val.isoformat()
+        if isinstance(return_val, date)
+        else (str(return_val)[:10] if return_val else None)
+    )
+
+    cabin_key = str(route.get("cabin") or "ECONOMY").strip().upper()
+    cabin_codes = {
+        "ECONOMY": 1,
+        "PREMIUM_ECONOMY": 2,
+        "BUSINESS": 3,
+        "FIRST": 4,
+    }
+    cabin_code = cabin_codes.get(cabin_key, 1)
+
+    msg = bytearray()
+    # field 1 = 28 (\x08\x1c), field 2 = 2 (\x10\x02) -> base64 starts with CBwQAh
+    msg.extend(b"\x08\x1c\x10\x02")
+    # field 3 = outbound leg
+    msg.extend(_ld(3, _encode_leg(depart_str, origin, destination)))
+    # field 3 = return leg (if round-trip)
+    if return_str:
+        msg.extend(_ld(3, _encode_leg(return_str, destination, origin)))
+        trip_code = 1
+    else:
+        trip_code = 2
+
+    # field 8 = 1 (unpacked varint, 1 adult)
+    msg.extend(b"\x40\x01")
+    # field 9 = cabin code
+    msg.extend(_varint((9 << 3) | 0) + _varint(cabin_code))
+    # field 14 = 1 (display flag)
+    msg.extend(b"\x70\x01")
+    # field 19 = 2 (one-way) or 1 (round-trip)
+    msg.extend(_varint((19 << 3) | 0) + _varint(trip_code))
+
+    return base64.urlsafe_b64encode(bytes(msg)).rstrip(b"=").decode("ascii")
+
+
+def build_canonical_tfs_url(route: dict[str, Any]) -> str:
+    """Build primary Google Flights URL using canonical CBwQAh... tfs= protobuf."""
+    currency = str(route.get("currency") or "INR").strip().upper()
+    tfs = encode_tfs_protobuf(route)
+    return (
+        f"https://www.google.com/travel/flights/search"
+        f"?tfs={tfs}&hl=en&gl=IN&curr={currency}"
+    )
+
+
 def build_natural_query_url(route: dict[str, Any]) -> str:
-    """Build Google Flights plain-English `q=` search URL."""
+    """Build fallback Google Flights plain-English `q=` URL (no /search path)."""
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
     depart_val = route["depart_date"]
@@ -356,7 +449,7 @@ def build_natural_query_url(route: dict[str, Any]) -> str:
     if return_str:
         query_text = f"Flights from {origin} to {destination} on {depart_str} through {return_str}"
     else:
-        query_text = f"One-way flights from {origin} to {destination} on {depart_str}"
+        query_text = f"Flights from {origin} to {destination} on {depart_str} oneway"
 
     cabin_key = str(route.get("cabin") or "ECONOMY").strip().upper()
     cabin_phrases = {
@@ -370,7 +463,7 @@ def build_natural_query_url(route: dict[str, Any]) -> str:
     currency = str(route.get("currency") or "INR").strip().upper()
     encoded_q = urllib.parse.quote(query_text, safe="")
     return (
-        f"https://www.google.com/travel/flights/search"
+        f"https://www.google.com/travel/flights"
         f"?q={encoded_q}&hl=en&gl=IN&curr={currency}"
     )
 
@@ -544,6 +637,73 @@ def is_blank_homepage_title(title: str) -> bool:
     return "find cheap flights worldwide" in (title or "").lower()
 
 
+def _extract_from_rendered_page(
+    page: Page,
+    stops_bucket: str | None,
+) -> list[ParsedItinerary]:
+    """Run Layer 1 (aria-label + card innerText) and Layer 2 (ds:1 HTML) parsers."""
+    raw_cards: list[dict[str, str]] = page.evaluate(
+        """() => {
+            const seen = new Set();
+            const out = [];
+            const priceRe = /₹\\s?[\\d,]+|INR\\s?[\\d,]+|indian\\s+rupees?/i;
+            const push = (el, ariaOverride) => {
+                if (!el || seen.has(el)) return;
+                seen.add(el);
+                const aria = ariaOverride !== undefined ? ariaOverride : (el.getAttribute("aria-label") || "");
+                const text = el.innerText || "";
+                if (aria || text) out.push({ aria, text });
+            };
+
+            document.querySelectorAll("li.pIav2d, [role='listitem'], li").forEach((el) => {
+                const nested = el.querySelector("[aria-label*='rupees' i], [aria-label*='INR' i], [aria-label*='₹']");
+                const aria = (nested && nested.getAttribute("aria-label")) || el.getAttribute("aria-label") || "";
+                const text = el.innerText || "";
+                if (priceRe.test(aria) || priceRe.test(text)) {
+                    push(el, aria);
+                }
+            });
+
+            document.querySelectorAll("[aria-label]").forEach((el) => {
+                const aria = el.getAttribute("aria-label") || "";
+                const lower = aria.toLowerCase();
+                if (
+                    lower.includes("flight") &&
+                    (lower.includes("rupees") || lower.includes("inr") || aria.includes("₹") || lower.includes("dollars"))
+                ) {
+                    push(el);
+                }
+            });
+
+            return out;
+        }"""
+    )
+
+    parsed: list[ParsedItinerary] = []
+    dedupe_keys: set[tuple[str, int, int, int]] = set()
+    for card in raw_cards:
+        item = parse_card_aria_and_text(
+            card.get("aria") or "",
+            card.get("text") or "",
+        )
+        if item is None:
+            continue
+        key = (item.airline_code, item.stops, item.duration_min, item.price_inr)
+        if key in dedupe_keys:
+            continue
+        dedupe_keys.add(key)
+        parsed.append(item)
+
+    itineraries = filter_itineraries_by_stops(parsed, stops_bucket)
+
+    # Layer 2 (Fallback): Rendered HTML ds:1 payload
+    if not itineraries:
+        html = page.content()
+        itineraries = parse_ds1_payload(html, stops_bucket=stops_bucket)
+
+    return itineraries
+
+
 def fetch_via_playwright(
     context: BrowserContext,
     route: dict[str, Any],
@@ -551,118 +711,50 @@ def fetch_via_playwright(
     """Render Google Flights in headless Chromium and extract top-3 itineraries."""
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
-    currency = str(route.get("currency") or "INR").strip().upper()
     stops_bucket = route.get("stops_bucket")
 
+    tfs_url = build_canonical_tfs_url(route)
     natural_url = build_natural_query_url(route)
+    result_selector = (
+        'li.pIav2d, [aria-label*="rupees" i], [aria-label*="INR" i]'
+    )
+
     page = context.new_page()
-    final_url = natural_url
+    final_url = tfs_url
     title = ""
     li_count = 0
     body_snippet = ""
     screenshot_path = ""
 
     try:
-        page.goto(natural_url, wait_until="domcontentloaded", timeout=30000)
+        # Primary attempt: canonical CBwQAh... tfs= protobuf URL
+        page.goto(tfs_url, wait_until="domcontentloaded", timeout=30000)
         handle_consent_if_present(page)
-        page.wait_for_timeout(3000)
-
         try:
-            title = page.title() or ""
-        except Exception:
-            title = ""
-
-        # If natural-language q= URL landed on the blank homepage, try unpadded tfs= URL once
-        if is_blank_homepage_title(title):
-            try:
-                query = build_flight_query(route)
-                tfs_url = resolve_google_flights_url(query, currency=currency)
-                if tfs_url:
-                    page.goto(tfs_url, wait_until="domcontentloaded", timeout=30000)
-                    handle_consent_if_present(page)
-            except Exception:
-                pass
-
-        result_selector = (
-            'li.pIav2d, [role="listitem"], '
-            '[aria-label*="flight" i][aria-label*="rupees" i], '
-            '[aria-label*="flight" i][aria-label*="INR" i], '
-            '[aria-label*="flight" i][aria-label*="₹"], '
-            '[aria-label*="flight" i][aria-label*="dollars" i]'
-        )
-        try:
-            page.wait_for_selector(result_selector, timeout=15000)
+            page.wait_for_selector(result_selector, timeout=12000)
         except Exception:
             pass
-
-        # Allow dynamic prices to finish hydrating
         page.wait_for_timeout(1500)
+
+        itineraries = _extract_from_rendered_page(page, stops_bucket)
+
+        # Fallback attempt: plain-English /travel/flights?q=... URL (NO /search)
+        if not itineraries:
+            page.goto(natural_url, wait_until="domcontentloaded", timeout=30000)
+            handle_consent_if_present(page)
+            try:
+                page.wait_for_selector(result_selector, timeout=12000)
+            except Exception:
+                pass
+            page.wait_for_timeout(1500)
+
+            itineraries = _extract_from_rendered_page(page, stops_bucket)
 
         final_url = page.url or natural_url
         try:
             title = page.title() or ""
         except Exception:
             title = ""
-
-        # Layer 1 (Primary): Accessible aria-label & rendered li / card innerText
-        raw_cards: list[dict[str, str]] = page.evaluate(
-            """() => {
-                const seen = new Set();
-                const out = [];
-                const priceRe = /₹\\s?[\\d,]+|INR\\s?[\\d,]+|indian\\s+rupees?/i;
-                const push = (el, ariaOverride) => {
-                    if (!el || seen.has(el)) return;
-                    seen.add(el);
-                    const aria = ariaOverride !== undefined ? ariaOverride : (el.getAttribute("aria-label") || "");
-                    const text = el.innerText || "";
-                    if (aria || text) out.push({ aria, text });
-                };
-
-                document.querySelectorAll("li.pIav2d, [role='listitem'], li").forEach((el) => {
-                    const nested = el.querySelector("[aria-label*='rupees' i], [aria-label*='INR' i], [aria-label*='₹']");
-                    const aria = (nested && nested.getAttribute("aria-label")) || el.getAttribute("aria-label") || "";
-                    const text = el.innerText || "";
-                    if (priceRe.test(aria) || priceRe.test(text)) {
-                        push(el, aria);
-                    }
-                });
-
-                document.querySelectorAll("[aria-label]").forEach((el) => {
-                    const aria = el.getAttribute("aria-label") || "";
-                    const lower = aria.toLowerCase();
-                    if (
-                        lower.includes("flight") &&
-                        (lower.includes("rupees") || lower.includes("inr") || aria.includes("₹") || lower.includes("dollars"))
-                    ) {
-                        push(el);
-                    }
-                });
-
-                return out;
-            }"""
-        )
-
-        parsed: list[ParsedItinerary] = []
-        dedupe_keys: set[tuple[str, int, int, int]] = set()
-        for card in raw_cards:
-            item = parse_card_aria_and_text(
-                card.get("aria") or "",
-                card.get("text") or "",
-            )
-            if item is None:
-                continue
-            key = (item.airline_code, item.stops, item.duration_min, item.price_inr)
-            if key in dedupe_keys:
-                continue
-            dedupe_keys.add(key)
-            parsed.append(item)
-
-        itineraries = filter_itineraries_by_stops(parsed, stops_bucket)
-
-        # Layer 2 (Fallback): Rendered HTML ds:1 payload
-        if not itineraries:
-            html = page.content()
-            itineraries = parse_ds1_payload(html, stops_bucket=stops_bucket)
 
         if not itineraries:
             try:
