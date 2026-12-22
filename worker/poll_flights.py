@@ -8,11 +8,15 @@ or empty polls.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import random
 import re
 import sys
 import time
+import traceback
+import urllib.parse
+import urllib.request
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -27,6 +31,15 @@ SOURCE_LAYER = "fast_flights_v3"
 MAX_RANK = 3
 JITTER_MIN_SEC = 3.0
 JITTER_MAX_SEC = 5.5
+CHROME_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+    "AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/131.0.0.0 Safari/537.36"
+)
+GOOGLE_CONSENT_COOKIE = (
+    "CONSENT=PENDING+987; "
+    "SOCS=CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAmVuIAEaBgiAo_CmBg"
+)
 
 AIRLINE_IATA_MAP: dict[str, str] = {
     "indigo": "6E",
@@ -165,7 +178,27 @@ def extract_flight_numbers(item: Any, legs: list[Any], airline_code: str) -> str
     return joined[:48]
 
 
-def extract_itineraries(raw_result: Any) -> list[ParsedItinerary]:
+def filter_itineraries_by_stops(
+    itineraries: list[ParsedItinerary],
+    stops_bucket: str | None,
+) -> list[ParsedItinerary]:
+    """Apply tracked_routes.stops_bucket locally after parsing."""
+    bucket = (stops_bucket or "ANY").strip().upper()
+    if bucket in ("NON_STOP", "NONSTOP"):
+        filtered = [it for it in itineraries if it.stops == 0]
+    elif bucket == "ONE_STOP":
+        filtered = [it for it in itineraries if it.stops <= 1]
+    else:
+        filtered = list(itineraries)
+
+    filtered.sort(key=lambda it: (it.price_inr, it.stops, it.duration_min))
+    return filtered[:MAX_RANK]
+
+
+def extract_itineraries(
+    raw_result: Any,
+    stops_bucket: str | None = None,
+) -> list[ParsedItinerary]:
     """Defensively parse `fast_flights.get_flights` results into top-3 cheapest itineraries."""
     if raw_result is None:
         return []
@@ -267,8 +300,7 @@ def extract_itineraries(raw_result: Any) -> list[ParsedItinerary]:
             )
         )
 
-    parsed.sort(key=lambda it: (it.price_inr, it.stops, it.duration_min))
-    return parsed[:MAX_RANK]
+    return filter_itineraries_by_stops(parsed, stops_bucket)
 
 
 def resolve_max_stops(stops_bucket: str | None) -> int | None:
@@ -303,8 +335,197 @@ def backoff_interval_hours(consecutive_fails: int) -> int:
     return min(24, 2 ** min(consecutive_fails, 4))
 
 
+def build_flights_url(query: Any, currency: str = "INR") -> str | None:
+    """Build a Google Flights URL from a fast-flights v3 query object."""
+    curr = (currency or "INR").strip().upper()
+
+    for attr in ("url", "as_url"):
+        val = getattr(query, attr, None)
+        if callable(val):
+            try:
+                url = val()
+                if isinstance(url, str) and url.startswith("http"):
+                    return url
+            except Exception:
+                pass
+        elif isinstance(val, str) and val.startswith("http"):
+            return val
+
+    as_b64 = getattr(query, "as_b64", None)
+    if callable(as_b64):
+        try:
+            b64_raw = as_b64()
+            if isinstance(b64_raw, bytes):
+                b64_str = b64_raw.decode("utf-8")
+            else:
+                b64_str = str(b64_raw)
+            if b64_str:
+                tfs = urllib.parse.quote(b64_str, safe="")
+                return (
+                    f"https://www.google.com/travel/flights?tfs={tfs}"
+                    f"&hl=en&gl=IN&curr={curr}&tfu=EgQIABABIgA"
+                )
+        except Exception:
+            pass
+
+    as_str = str(query)
+    if as_str.startswith("http"):
+        return as_str
+    return None
+
+
+def fetch_html_with_consent(url: str) -> str:
+    """Fetch Google Flights HTML using primp (if installed) or urllib with consent cookie."""
+    headers = {
+        "User-Agent": CHROME_USER_AGENT,
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-IN,en;q=0.9",
+        "Cookie": GOOGLE_CONSENT_COOKIE,
+    }
+
+    try:
+        import primp  # type: ignore[import-not-found]
+
+        try:
+            client = primp.Client(impersonate="chrome_131")
+        except Exception:
+            client = primp.Client()
+        response = client.get(url, headers=headers, timeout=20)
+        text = getattr(response, "text", None)
+        if isinstance(text, str) and text:
+            return text
+    except Exception:
+        pass
+
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return resp.read().decode("utf-8", errors="replace")
+
+
+def parse_ds1_payload(
+    html: str,
+    stops_bucket: str | None = None,
+) -> list[ParsedItinerary]:
+    """Defensively parse `AF_initDataCallback` `ds:1` JSON from Google Flights HTML."""
+    pattern = re.compile(
+        r"AF_initDataCallback\(\{[^}]*key:\s*['\"]ds:1['\"][^}]*data:\s*(\[.*?\])\s*,\s*sideChannel:",
+        re.DOTALL,
+    )
+    match = pattern.search(html)
+    if not match:
+        return []
+
+    try:
+        payload = json.loads(match.group(1))
+    except json.JSONDecodeError:
+        return []
+
+    if not isinstance(payload, list):
+        return []
+
+    itinerary_groups: list[Any] = []
+    for path in ((2, 0), (3, 0)):
+        node: Any = payload
+        for idx in path:
+            if isinstance(node, list) and idx < len(node):
+                node = node[idx]
+            else:
+                node = None
+                break
+        if isinstance(node, list):
+            itinerary_groups.extend(node)
+
+    parsed: list[ParsedItinerary] = []
+    for entry in itinerary_groups:
+        if not isinstance(entry, list) or len(entry) < 2:
+            continue
+
+        # Price is typically at entry[1][0][1]
+        price_inr = 0
+        price_block = entry[1]
+        if (
+            isinstance(price_block, list)
+            and price_block
+            and isinstance(price_block[0], list)
+            and len(price_block[0]) > 1
+        ):
+            price_inr = parse_price_inr(price_block[0][1])
+
+        if price_inr <= 0:
+            continue
+
+        details = entry[0] if isinstance(entry[0], list) else []
+        legs_raw = details[2] if len(details) > 2 and isinstance(details[2], list) else []
+        legs = [leg for leg in legs_raw if isinstance(leg, list)]
+
+        airline_name: str = ""
+        flight_parts: list[str] = []
+        duration_min = 0
+
+        if len(details) > 9 and isinstance(details[9], (int, float)):
+            duration_min = max(0, int(round(details[9])))
+
+        for leg in legs:
+            # Common Google Flights leg layout: leg[22] = [carrier_code, flight_num, ..., airline_name]
+            if len(leg) > 22 and isinstance(leg[22], list) and leg[22]:
+                code_part = str(leg[22][0]).strip() if len(leg[22]) > 0 and leg[22][0] else ""
+                num_part = str(leg[22][1]).strip() if len(leg[22]) > 1 and leg[22][1] else ""
+                if code_part and num_part:
+                    flight_parts.append(f"{code_part}-{num_part}")
+                if not airline_name and len(leg[22]) > 3 and leg[22][3]:
+                    airline_name = str(leg[22][3]).strip()
+                elif not airline_name and code_part:
+                    airline_name = code_part
+            if duration_min <= 0 and len(leg) > 11 and isinstance(leg[11], (int, float)):
+                duration_min += max(0, int(round(leg[11])))
+
+        if not airline_name and len(details) > 1 and isinstance(details[1], list) and details[1]:
+            airline_name = str(details[1][0]).strip()
+
+        flight_numbers = " / ".join(dict.fromkeys(flight_parts))
+        airline_code = normalize_airline_code(airline_name, flight_numbers)
+        if not flight_numbers:
+            flight_numbers = f"{airline_code}-FLT"
+
+        stops = max(0, len(legs) - 1) if legs else 0
+
+        parsed.append(
+            ParsedItinerary(
+                airline_code=airline_code[:8],
+                flight_numbers=flight_numbers[:48],
+                stops=stops,
+                duration_min=max(0, duration_min),
+                price_inr=price_inr,
+            )
+        )
+
+    return filter_itineraries_by_stops(parsed, stops_bucket)
+
+
+def fetch_via_fallback(
+    query: Any,
+    route: dict[str, Any],
+) -> list[ParsedItinerary]:
+    """Fallback Google Flights HTML + ds:1 JSON parser when fast-flights v3 fails."""
+    currency = str(route.get("currency") or "INR").strip().upper()
+    url = build_flights_url(query, currency=currency)
+    if not url:
+        return []
+    html = fetch_html_with_consent(url)
+    return parse_ds1_payload(html, stops_bucket=route.get("stops_bucket"))
+
+
+def format_traceback_location(exc: BaseException) -> str:
+    """Return 'filename:lineno' from the deepest frame of an exception traceback."""
+    tb = traceback.extract_tb(exc.__traceback__)
+    if not tb:
+        return "unknown:0"
+    frame = tb[-1]
+    return f"{os.path.basename(frame.filename)}:{frame.lineno}"
+
+
 def build_flight_query(route: dict[str, Any]) -> Any:
-    """Construct a fast-flights v3 query object for a tracked_routes row."""
+    """Construct a fast-flights v3 query object without max_stops (filtered locally)."""
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
     depart_date_val = route["depart_date"]
@@ -324,28 +545,24 @@ def build_flight_query(route: dict[str, Any]) -> Any:
     cabin_key = str(route.get("cabin") or "ECONOMY").strip().upper()
     seat = CABIN_MAP.get(cabin_key, "economy")
     currency = str(route.get("currency") or "INR").strip().upper()
-    max_stops = resolve_max_stops(route.get("stops_bucket"))
 
-    outbound_kwargs: dict[str, Any] = {
-        "date": depart_str,
-        "from_airport": origin,
-        "to_airport": destination,
-    }
-    if max_stops is not None:
-        outbound_kwargs["max_stops"] = max_stops
-
-    flights = [FlightQuery(**outbound_kwargs)]
+    flights = [
+        FlightQuery(
+            date=depart_str,
+            from_airport=origin,
+            to_airport=destination,
+        )
+    ]
     trip = "one-way"
 
     if return_str:
-        return_kwargs: dict[str, Any] = {
-            "date": return_str,
-            "from_airport": destination,
-            "to_airport": origin,
-        }
-        if max_stops is not None:
-            return_kwargs["max_stops"] = max_stops
-        flights.append(FlightQuery(**return_kwargs))
+        flights.append(
+            FlightQuery(
+                date=return_str,
+                from_airport=destination,
+                to_airport=origin,
+            )
+        )
         trip = "round-trip"
 
     query_kwargs: dict[str, Any] = {
@@ -386,14 +603,25 @@ def poll_single_route(
 
     try:
         query = build_flight_query(route)
-        raw_result = get_flights(query)
-        itineraries = extract_itineraries(raw_result)
+        stops_bucket = route.get("stops_bucket")
+        itineraries: list[ParsedItinerary] = []
+
+        try:
+            raw_result = get_flights(query)
+            itineraries = extract_itineraries(raw_result, stops_bucket=stops_bucket)
+        except IndexError:
+            itineraries = fetch_via_fallback(query, route)
+
+        if not itineraries:
+            itineraries = fetch_via_fallback(query, route)
+
         latency_ms = int(round((time.perf_counter() - started) * 1000))
     except Exception as exc:
         latency_ms = int(round((time.perf_counter() - started) * 1000))
         fails = int(route.get("consecutive_fails") or 0) + 1
         next_poll = now_utc + timedelta(hours=backoff_interval_hours(fails))
         run_id = f"poll-gha-{uuid.uuid4().hex[:16]}"
+        location = format_traceback_location(exc)
 
         with conn.transaction():
             with conn.cursor() as cur:
@@ -423,7 +651,8 @@ def poll_single_route(
 
         print(
             f"[ERROR] {origin}->{destination} ({depart_str}) | "
-            f"latency={latency_ms}ms | fails={fails} | {type(exc).__name__}: {exc}"
+            f"latency={latency_ms}ms | fails={fails} | "
+            f"{type(exc).__name__} at {location}: {exc}"
         )
         return
 
