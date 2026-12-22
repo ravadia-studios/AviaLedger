@@ -300,7 +300,7 @@ def extract_itineraries(
             )
         )
 
-    return filter_itineraries_by_stops(parsed, stops_bucket)
+    return filter_itineraries_by_stops(_dedupe_itineraries(parsed), stops_bucket)
 
 
 def resolve_max_stops(stops_bucket: str | None) -> int | None:
@@ -420,12 +420,12 @@ def encode_tfs_protobuf(route: dict[str, Any]) -> str:
 
 
 def build_canonical_tfs_url(route: dict[str, Any]) -> str:
-    """Build primary Google Flights URL using canonical CBwQAh... tfs= protobuf."""
+    """Build primary Google Flights URL using verified Field-16 tfs= protobuf."""
     currency = str(route.get("currency") or "INR").strip().upper()
     tfs = encode_tfs_protobuf(route)
     return (
-        f"https://www.google.com/travel/flights/search"
-        f"?tfs={tfs}&tfu=EgQIABABIgA&hl=en&gl=IN&curr={currency}"
+        f"https://www.google.com/travel/flights"
+        f"?tfs={tfs}&hl=en&gl=IN&curr={currency}"
     )
 
 
@@ -837,21 +837,56 @@ def fetch_via_playwright(
             pass
 
 
+def _extract_ds1_raw(html: str) -> str:
+    """Extract raw JSON array string for AF_initDataCallback key 'ds:1' using bracket matching."""
+    if not html:
+        return ""
+    key_match = re.search(
+        r"AF_initDataCallback\(\{[^}]*key:\s*['\"]ds:1['\"][^}]*data:\s*",
+        html,
+        re.DOTALL,
+    )
+    if not key_match:
+        return ""
+    start = html.find("[", key_match.end())
+    if start == -1:
+        return ""
+
+    depth = 0
+    in_string = False
+    escape = False
+    for idx in range(start, len(html)):
+        ch = html[idx]
+        if in_string:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_string = False
+            continue
+        if ch == '"':
+            in_string = True
+        elif ch == "[":
+            depth += 1
+        elif ch == "]":
+            depth -= 1
+            if depth == 0:
+                return html[start : idx + 1]
+    return ""
+
+
 def parse_ds1_payload(
     html: str,
     stops_bucket: str | None = None,
 ) -> list[ParsedItinerary]:
     """Defensively parse `AF_initDataCallback` `ds:1` JSON from Google Flights HTML."""
-    pattern = re.compile(
-        r"AF_initDataCallback\(\{[^}]*key:\s*['\"]ds:1['\"][^}]*data:\s*(\[.*?\])\s*,\s*sideChannel:",
-        re.DOTALL,
-    )
-    match = pattern.search(html)
-    if not match:
+    raw_json = _extract_ds1_raw(html)
+    if not raw_json:
         return []
 
     try:
-        payload = json.loads(match.group(1))
+        payload = json.loads(raw_json)
     except json.JSONDecodeError:
         return []
 
@@ -934,7 +969,7 @@ def parse_ds1_payload(
             )
         )
 
-    return filter_itineraries_by_stops(parsed, stops_bucket)
+    return filter_itineraries_by_stops(_dedupe_itineraries(parsed), stops_bucket)
 
 
 def format_traceback_location(exc: BaseException) -> str:
@@ -1084,14 +1119,85 @@ def _dedupe_itineraries(itineraries: list[ParsedItinerary]) -> list[ParsedItiner
 
 def _extract_ds1_length(html: str) -> int:
     """Return byte/char length of the AF_initDataCallback ds:1 payload if present."""
-    if not html:
-        return 0
-    pattern = re.compile(
-        r"AF_initDataCallback\(\{[^}]*key:\s*['\"]ds:1['\"][^}]*data:\s*(\[.*?\])\s*,\s*sideChannel:",
-        re.DOTALL,
-    )
-    match = pattern.search(html)
-    return len(match.group(1)) if match else 0
+    return len(_extract_ds1_raw(html))
+
+
+def fetch_via_curl_cffi(
+    route: dict[str, Any],
+) -> tuple[list[ParsedItinerary], str, int, str, str, str]:
+    """Fetch clean Google Flights tfs= HTML via curl_cffi with fresh-session retry."""
+    tfs_url = build_canonical_tfs_url(route)
+    stops_bucket = route.get("stops_bucket")
+    try:
+        from curl_cffi import requests as cffi_requests
+    except Exception as exc:
+        return ([], f"import_error:{type(exc).__name__}", 0, "unavailable", tfs_url, "")
+
+    headers = {
+        "Accept-Language": "en-IN,en;q=0.9",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Referer": "https://www.google.com/",
+    }
+    socs_value = "CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAmVuIAEaBgiAo_CmBg"
+    last_status = "none"
+    last_ds1_len = 0
+    last_ds1_head = "none"
+    last_url = tfs_url
+    last_title = ""
+
+    for attempt in range(1, 4):
+        session = None
+        try:
+            session = cffi_requests.Session(impersonate="chrome")
+            session.cookies.set("SOCS", socs_value, domain=".google.com", path="/")
+            resp = session.get(
+                tfs_url,
+                headers=headers,
+                timeout=25,
+                allow_redirects=True,
+            )
+            last_status = str(resp.status_code)
+            last_url = str(getattr(resp, "url", tfs_url) or tfs_url)
+            html = resp.text or ""
+            title_match = re.search(r"<title[^>]*>(.*?)</title>", html, re.IGNORECASE | re.DOTALL)
+            last_title = re.sub(r"\s+", " ", title_match.group(1)).strip()[:120] if title_match else ""
+
+            ds1_raw = _extract_ds1_raw(html)
+            last_ds1_len = len(ds1_raw)
+            last_ds1_head = (
+                re.sub(r"\s+", " ", ds1_raw).strip()[:160] if ds1_raw else "missing"
+            )
+
+            blocked = (
+                "Verifying..." in html
+                or "Before you continue" in html
+            )
+            if resp.status_code != 200 or blocked or last_ds1_len < 1000:
+                if blocked:
+                    last_status = f"{resp.status_code}:blocked"
+                if attempt < 3:
+                    time.sleep(random.uniform(2.5, 4.5))
+                continue
+
+            itineraries = parse_ds1_payload(html, stops_bucket=stops_bucket)
+            if itineraries:
+                return (itineraries, last_status, last_ds1_len, last_ds1_head, last_url, last_title)
+
+            if attempt < 3:
+                time.sleep(random.uniform(2.5, 4.5))
+        except Exception as exc:
+            last_status = f"err:{type(exc).__name__}"
+            last_ds1_head = re.sub(r"\s+", " ", str(exc)).strip()[:120] or "error"
+            if attempt < 3:
+                time.sleep(random.uniform(2.5, 4.5))
+        finally:
+            if session is not None:
+                try:
+                    session.close()
+                except Exception:
+                    pass
+
+    return ([], last_status, last_ds1_len, last_ds1_head, last_url, last_title)
 
 
 def fetch_via_playwright_ui(
@@ -1166,12 +1272,6 @@ def fetch_via_playwright_ui(
         )
         context.add_cookies(
             [
-                {
-                    "name": "CONSENT",
-                    "value": "YES+cb.20210720-07-p0.en+FX+410",
-                    "domain": ".google.com",
-                    "path": "/",
-                },
                 {
                     "name": "SOCS",
                     "value": "CAESHAgBEhJnd3NfMjAyMzA4MTAtMF9SQzIaAmVuIAEaBgiAo_CmBg",
@@ -1336,10 +1436,10 @@ def fetch_via_playwright_ui(
 
 def poll_single_route(
     conn: psycopg.Connection[dict[str, Any]],
-    browser: Browser,
+    get_browser: Any,
     route: dict[str, Any],
 ) -> None:
-    """Fetch fares via isolated per-route Playwright UI automation and persist SCD-2."""
+    """Fetch fares via curl_cffi SSR ds:1 (lazy Playwright fallback) and persist SCD-2."""
     route_id = str(route["route_id"])
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
@@ -1361,28 +1461,40 @@ def poll_single_route(
     body_snippet = ""
     screenshot_path = ""
     source_layer = SOURCE_LAYER
-    via = "tfs_dom"
+    via = "cffi_ds1"
     ui_step = "init"
     price_hits = "none"
     html_len = 0
     rpc_log = "none"
     ds1_len = 0
+    cffi_status = "none"
+    cffi_ds1_len = 0
+    cffi_ds1_head = "none"
 
     try:
-        (
-            itineraries,
-            final_url,
-            page_title,
-            li_count,
-            body_snippet,
-            screenshot_path,
-            via,
-            ui_step,
-            price_hits,
-            html_len,
-            rpc_log,
-            ds1_len,
-        ) = fetch_via_playwright_ui(browser, route)
+        itineraries, cffi_status, cffi_ds1_len, cffi_ds1_head, final_url, page_title = (
+            fetch_via_curl_cffi(route)
+        )
+        if itineraries:
+            source_layer = "google_flights_ssr"
+            via = "cffi_ds1"
+            ui_step = "ok_cffi"
+        else:
+            browser = get_browser()
+            (
+                itineraries,
+                final_url,
+                page_title,
+                li_count,
+                body_snippet,
+                screenshot_path,
+                via,
+                ui_step,
+                price_hits,
+                html_len,
+                rpc_log,
+                ds1_len,
+            ) = fetch_via_playwright_ui(browser, route)
         latency_ms = int(round((time.perf_counter() - started) * 1000))
     except Exception as exc:
         latency_ms = int(round((time.perf_counter() - started) * 1000))
@@ -1460,6 +1572,8 @@ def poll_single_route(
         print(
             f"[EMPTY] {origin}->{destination} ({depart_str}) | "
             f"latency={latency_ms}ms | fails={fails} | via={via} | ui_step={ui_step} | "
+            f"cffi_status={cffi_status} | cffi_ds1_len={cffi_ds1_len} | "
+            f"cffi_ds1_head={cffi_ds1_head!r} | "
             f"li={li_count} | html_len={html_len} | ds1_len={ds1_len} | rpc={rpc_log} | "
             f"price_hits={price_hits!r} | "
             f"screenshot={screenshot_path or 'none'} | "
@@ -1650,39 +1764,45 @@ def main() -> int:
         routes = fetch_due_routes(conn, force=bool(args.force), limit=limit)
         print(
             f"AviaLedger Poller starting: {len(routes)} route(s) queued "
-            f"(force={bool(args.force)}, limit={limit}, region={WORKER_REGION}, source={SOURCE_LAYER}, via=pw_ui)"
+            f"(force={bool(args.force)}, limit={limit}, region={WORKER_REGION}, primary=cffi_ds1, fallback=playwright_gf)"
         )
 
         if not routes:
             print("AviaLedger Poller completed (no routes due).")
             return 0
 
-        playwright = sync_playwright().start()
-        browser: Browser | None = None
+        pw_state: dict[str, Any] = {"playwright": None, "browser": None}
+
+        def get_browser() -> Browser:
+            if pw_state["browser"] is None:
+                pw_state["playwright"] = sync_playwright().start()
+                pw_state["browser"] = pw_state["playwright"].chromium.launch(
+                    headless=True,
+                    args=[
+                        "--disable-blink-features=AutomationControlled",
+                        "--no-sandbox",
+                        "--disable-dev-shm-usage",
+                    ],
+                )
+            return pw_state["browser"]
+
         try:
-            browser = playwright.chromium.launch(
-                headless=True,
-                args=[
-                    "--disable-blink-features=AutomationControlled",
-                    "--no-sandbox",
-                    "--disable-dev-shm-usage",
-                ],
-            )
             for idx, route in enumerate(routes):
                 if idx > 0:
                     delay = random.uniform(JITTER_MIN_SEC, JITTER_MAX_SEC)
                     time.sleep(delay)
-                poll_single_route(conn, browser, route)
+                poll_single_route(conn, get_browser, route)
         finally:
-            if browser is not None:
+            if pw_state["browser"] is not None:
                 try:
-                    browser.close()
+                    pw_state["browser"].close()
                 except Exception:
                     pass
-            try:
-                playwright.stop()
-            except Exception:
-                pass
+            if pw_state["playwright"] is not None:
+                try:
+                    pw_state["playwright"].stop()
+                except Exception:
+                    pass
 
     print("AviaLedger Poller completed.")
     return 0
