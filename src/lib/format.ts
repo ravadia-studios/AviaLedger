@@ -109,6 +109,8 @@ export function formatSourceLayerBadge(
       return "SSR";
     case "GOOGLE_FLIGHTS_WEB":
       return "Web";
+    case "SLOT5_BACKFILL":
+      return "Backfill";
     default:
       return raw;
   }

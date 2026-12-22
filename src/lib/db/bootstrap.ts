@@ -75,10 +75,13 @@ function toIsoString(value: unknown): string {
 }
 
 function normalizeSourceLayer(raw: unknown): SourceLayer {
-  const val = String(raw ?? "").toUpperCase();
-  if (val === "GOOGLE_FLIGHTS_WEB") return "GOOGLE_FLIGHTS_WEB";
-  if (val === "GRPC_BATCH") return "GRPC_BATCH";
-  return "SLOT5_BACKFILL";
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return "SLOT5_BACKFILL";
+  const upper = trimmed.toUpperCase();
+  if (upper === "GOOGLE_FLIGHTS_WEB") return "GOOGLE_FLIGHTS_WEB";
+  if (upper === "GRPC_BATCH") return "GRPC_BATCH";
+  if (upper === "SLOT5_BACKFILL") return "SLOT5_BACKFILL";
+  return trimmed;
 }
 
 function normalizePollStatus(raw: unknown): PollStatus {
