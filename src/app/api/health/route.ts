@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { ensureDatabaseReady } from "@/lib/db/bootstrap";
 import { getSql } from "@/lib/db/neon";
 
@@ -11,7 +11,22 @@ function sanitizeError(err: unknown): string {
   return message.replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted-db-url]");
 }
 
-export async function GET() {
+function toDateOnly(value: unknown): string {
+  if (value instanceof Date) {
+    return value.toISOString().slice(0, 10);
+  }
+  return String(value ?? "").slice(0, 10);
+}
+
+function toIsoString(value: unknown): string {
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  const parsed = new Date(String(value ?? ""));
+  return Number.isNaN(parsed.getTime()) ? String(value ?? "") : parsed.toISOString();
+}
+
+export async function GET(request: NextRequest) {
   const sql = getSql();
   if (!sql) {
     return NextResponse.json(
@@ -31,7 +46,7 @@ export async function GET() {
         sql`SELECT COUNT(*)::int AS count FROM poll_runs`,
       ]);
 
-    return NextResponse.json({
+    const payload: Record<string, unknown> = {
       ok: true,
       database: "neon",
       counts: {
@@ -39,7 +54,63 @@ export async function GET() {
         priceIntervals: Number(intervalsCountRows[0]?.count ?? 0),
         pollRuns: Number(pollsCountRows[0]?.count ?? 0),
       },
-    });
+    };
+
+    if (request.nextUrl.searchParams.get("detail") === "1") {
+      const [recentPollRows, activeFareRows] = await Promise.all([
+        sql`
+          SELECT
+            tr.origin,
+            tr.destination,
+            tr.depart_date,
+            pr.status,
+            pr.latency_ms,
+            pr.polled_at
+          FROM poll_runs pr
+          JOIN tracked_routes tr ON tr.route_id = pr.route_id
+          ORDER BY pr.polled_at DESC
+          LIMIT 6
+        `,
+        sql`
+          SELECT DISTINCT ON (tr.route_id)
+            tr.origin,
+            tr.destination,
+            tr.depart_date,
+            pi.price_inr,
+            pi.airline_code,
+            pi.stops,
+            pi.source_layer,
+            pi.valid_from
+          FROM tracked_routes tr
+          JOIN price_intervals pi
+            ON pi.route_id = tr.route_id
+           AND pi.valid_to IS NULL
+          WHERE tr.subscriber_count > 0
+            AND tr.depart_date >= CURRENT_DATE
+          ORDER BY tr.route_id, pi.price_inr ASC, pi.valid_from DESC
+        `,
+      ]);
+
+      payload.recentPolls = recentPollRows.map((row) => ({
+        route: `${String(row.origin).trim().toUpperCase()}->${String(row.destination).trim().toUpperCase()}`,
+        departDate: toDateOnly(row.depart_date),
+        status: String(row.status ?? ""),
+        latencyMs: Number(row.latency_ms ?? 0),
+        polledAt: toIsoString(row.polled_at),
+      }));
+
+      payload.activeFares = activeFareRows.map((row) => ({
+        route: `${String(row.origin).trim().toUpperCase()}->${String(row.destination).trim().toUpperCase()}`,
+        departDate: toDateOnly(row.depart_date),
+        priceInr: Number(row.price_inr ?? 0),
+        airlineCode: String(row.airline_code ?? "").trim().toUpperCase(),
+        stops: Number(row.stops ?? 0),
+        sourceLayer: String(row.source_layer ?? ""),
+        validFrom: toIsoString(row.valid_from),
+      }));
+    }
+
+    return NextResponse.json(payload);
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: sanitizeError(err) },

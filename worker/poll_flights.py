@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import inspect
 import json
 import os
 import random
@@ -23,8 +24,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import psycopg
-from fast_flights import FlightQuery, Passengers, create_query
-from playwright.sync_api import BrowserContext, Page, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Page, Playwright, sync_playwright
 from psycopg.rows import dict_row
 
 WORKER_REGION = "github-actions"
@@ -945,68 +945,379 @@ def format_traceback_location(exc: BaseException) -> str:
     return f"{os.path.basename(frame.filename)}:{frame.lineno}"
 
 
-def build_flight_query(route: dict[str, Any]) -> Any:
-    """Construct a fast-flights v3 query object without max_stops (filtered locally)."""
+def _extract_enum_str(value: Any) -> str:
+    """Safely convert an Enum or plain object into a clean string."""
+    if value is None:
+        return ""
+    name = getattr(value, "name", None)
+    val = getattr(value, "value", None)
+    if isinstance(val, str) and val.strip():
+        return val.strip()
+    if isinstance(name, str) and name.strip():
+        return name.strip()
+    return str(value).strip()
+
+
+def _normalize_fli_currency(raw: Any) -> str:
+    """Normalize a fli currency field/Enum into an uppercase ISO code."""
+    text = _extract_enum_str(raw).upper()
+    if not text:
+        return ""
+    if "INR" in text or "RUPEE" in text:
+        return "INR"
+    if "USD" in text or "DOLLAR" in text:
+        return "USD"
+    return text[:8]
+
+
+def _pick_supported_kwargs(
+    target_params: set[str],
+    candidates: dict[str, Any],
+) -> dict[str, Any]:
+    """Return only keyword arguments whose names exist in target_params."""
+    return {k: v for k, v in candidates.items() if k in target_params}
+
+
+def fetch_via_fli(
+    route: dict[str, Any],
+) -> tuple[list[ParsedItinerary], str, str, str | None]:
+    """Primary fetcher using `flights` (`punitarani/fli`) RPC API."""
+    try:
+        from fli.models import (
+            Airport,
+            FlightSearchFilters,
+            FlightSegment,
+            MaxStops,
+            PassengerInfo,
+            SeatType,
+            SortBy,
+            TripType,
+        )
+        from fli.search import SearchFlights
+    except Exception as exc:
+        return [], "fli_rpc", "fli", f"import_failed:{type(exc).__name__}:{exc}"
+
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
-    depart_date_val = route["depart_date"]
-    depart_str = (
-        depart_date_val.isoformat()
-        if isinstance(depart_date_val, date)
-        else str(depart_date_val)[:10]
-    )
-
-    return_date_val = route.get("return_date")
-    return_str = (
-        return_date_val.isoformat()
-        if isinstance(return_date_val, date)
-        else (str(return_date_val)[:10] if return_date_val else None)
-    )
-
-    cabin_key = str(route.get("cabin") or "ECONOMY").strip().upper()
-    seat = CABIN_MAP.get(cabin_key, "economy")
     currency = str(route.get("currency") or "INR").strip().upper()
+    stops_bucket = route.get("stops_bucket")
 
-    flights = [
-        FlightQuery(
-            date=depart_str,
-            from_airport=origin,
-            to_airport=destination,
-        )
-    ]
-    trip = "one-way"
-
-    if return_str:
-        flights.append(
-            FlightQuery(
-                date=return_str,
-                from_airport=destination,
-                to_airport=origin,
-            )
-        )
-        trip = "round-trip"
-
-    query_kwargs: dict[str, Any] = {
-        "flights": flights,
-        "trip": trip,
-        "passengers": Passengers(adults=1),
-        "seat": seat,
-        "currency": currency,
-    }
+    depart_val = route["depart_date"]
+    depart_str = (
+        depart_val.isoformat()
+        if isinstance(depart_val, date)
+        else str(depart_val)[:10]
+    )
+    return_val = route.get("return_date")
+    return_str = (
+        return_val.isoformat()
+        if isinstance(return_val, date)
+        else (str(return_val)[:10] if return_val else None)
+    )
 
     try:
-        return create_query(**query_kwargs)
-    except TypeError:
-        query_kwargs.pop("currency", None)
-        return create_query(**query_kwargs)
+        origin_ap = Airport[origin]
+        dest_ap = Airport[destination]
+    except KeyError as exc:
+        return [], "fli_rpc", "fli", f"unknown_airport:{exc}"
+
+    cabin_key = str(route.get("cabin") or "ECONOMY").strip().upper()
+    seat_map = {
+        "ECONOMY": SeatType.ECONOMY,
+        "PREMIUM_ECONOMY": SeatType.PREMIUM_ECONOMY,
+        "BUSINESS": SeatType.BUSINESS,
+        "FIRST": SeatType.FIRST,
+    }
+    seat_type = seat_map.get(cabin_key, SeatType.ECONOMY)
+
+    segments = [
+        FlightSegment(
+            departure_airport=[[origin_ap, 0]],
+            arrival_airport=[[dest_ap, 0]],
+            travel_date=depart_str,
+        )
+    ]
+    trip_type = TripType.ONE_WAY
+    if return_str:
+        segments.append(
+            FlightSegment(
+                departure_airport=[[dest_ap, 0]],
+                arrival_airport=[[origin_ap, 0]],
+                travel_date=return_str,
+            )
+        )
+        trip_type = TripType.ROUND_TRIP
+
+    locale_candidates: dict[str, Any] = {
+        "currency": currency,
+        "language": "en",
+        "country": "IN",
+    }
+
+    # Inspect FlightSearchFilters fields defensively
+    filter_fields: set[str] = set()
+    model_fields = getattr(FlightSearchFilters, "model_fields", None)
+    if isinstance(model_fields, dict):
+        filter_fields.update(model_fields.keys())
+    else:
+        filter_fields.update(getattr(FlightSearchFilters, "__annotations__", {}).keys())
+
+    filter_kwargs: dict[str, Any] = {
+        "trip_type": trip_type,
+        "passenger_info": PassengerInfo(adults=1),
+        "flight_segments": segments,
+        "stops": MaxStops.ANY,
+        "seat_type": seat_type,
+        "sort_by": SortBy.CHEAPEST,
+    }
+    filter_kwargs.update(_pick_supported_kwargs(filter_fields, locale_candidates))
+
+    try:
+        filters = FlightSearchFilters(**filter_kwargs)
+    except Exception as exc:
+        return [], "fli_rpc", "fli", f"filters_error:{type(exc).__name__}:{exc}"
+
+    # Inspect SearchFlights.__init__ and SearchFlights.search defensively
+    try:
+        init_params = set(inspect.signature(SearchFlights.__init__).parameters.keys())
+        init_params.discard("self")
+    except Exception:
+        init_params = set()
+    try:
+        search_params = set(inspect.signature(SearchFlights.search).parameters.keys())
+        search_params.discard("self")
+    except Exception:
+        search_params = set()
+
+    init_kwargs = _pick_supported_kwargs(init_params, locale_candidates)
+    search_kwargs = _pick_supported_kwargs(search_params, locale_candidates)
+
+    try:
+        searcher = SearchFlights(**init_kwargs)
+        raw_results = searcher.search(filters, **search_kwargs)
+    except Exception as exc:
+        return [], "fli_rpc", "fli", f"search_error:{type(exc).__name__}:{exc}"
+
+    if not raw_results:
+        return [], "fli_rpc", "fli", "empty_results"
+
+    parsed: list[ParsedItinerary] = []
+    dedupe_keys: set[tuple[str, int, int, int]] = set()
+    currency_mismatch: str | None = None
+
+    for result in raw_results:
+        # Handle round-trip tuples or plain FlightResult objects
+        candidate = result[0] if isinstance(result, tuple) and result else result
+        if candidate is None:
+            continue
+
+        raw_curr = getattr(candidate, "currency", None)
+        if raw_curr is not None:
+            res_curr = _normalize_fli_currency(raw_curr)
+            if res_curr and res_curr != currency:
+                currency_mismatch = f"currency_mismatch:got={res_curr},want={currency}"
+                continue
+
+        raw_price = getattr(candidate, "price", None)
+        if raw_price is None:
+            continue
+        try:
+            price_inr = int(round(float(raw_price)))
+        except (TypeError, ValueError):
+            continue
+        if price_inr <= 0:
+            continue
+
+        try:
+            stops = max(0, int(getattr(candidate, "stops", 0) or 0))
+        except (TypeError, ValueError):
+            stops = 0
+
+        try:
+            duration_min = max(0, int(getattr(candidate, "duration", 0) or 0))
+        except (TypeError, ValueError):
+            duration_min = 0
+
+        legs = getattr(candidate, "legs", None) or []
+        first_leg = legs[0] if legs else None
+
+        airline_raw = getattr(first_leg, "airline", None) if first_leg is not None else None
+        airline_str = _extract_enum_str(airline_raw)
+        flight_number_raw = (
+            getattr(first_leg, "flight_number", None) if first_leg is not None else None
+        )
+        flight_num_str = str(flight_number_raw).strip() if flight_number_raw else ""
+
+        airline_code = normalize_airline_code(airline_str, flight_num_str)
+        if flight_num_str:
+            if re.match(r"^[A-Za-z0-9]{2}\s*[- ]?\s*\d+", flight_num_str):
+                flight_numbers = flight_num_str[:48]
+            else:
+                flight_numbers = f"{airline_code}-{flight_num_str}"[:48]
+        else:
+            flight_numbers = f"{airline_code}-FLT"[:48]
+
+        key = (airline_code, stops, duration_min, price_inr)
+        if key in dedupe_keys:
+            continue
+        dedupe_keys.add(key)
+
+        parsed.append(
+            ParsedItinerary(
+                airline_code=airline_code[:8],
+                flight_numbers=flight_numbers[:48],
+                stops=stops,
+                duration_min=duration_min,
+                price_inr=price_inr,
+            )
+        )
+
+    itineraries = filter_itineraries_by_stops(parsed, stops_bucket)
+    if not itineraries:
+        if currency_mismatch:
+            return [], "fli_rpc", "fli", currency_mismatch
+        return [], "fli_rpc", "fli", "no_valid_itineraries"
+
+    return itineraries, "fli_rpc", "fli", None
+
+
+class _LazyPlaywright:
+    """Starts Playwright Chromium only on first fallback route and closes cleanly."""
+
+    def __init__(self) -> None:
+        self._playwright: Playwright | None = None
+        self._browser: Browser | None = None
+
+    def get_browser(self) -> Browser:
+        if self._browser is None:
+            self._playwright = sync_playwright().start()
+            self._browser = self._playwright.chromium.launch(
+                headless=True,
+                args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
+            )
+        return self._browser
+
+    def close(self) -> None:
+        if self._browser is not None:
+            try:
+                self._browser.close()
+            except Exception:
+                pass
+            self._browser = None
+        if self._playwright is not None:
+            try:
+                self._playwright.stop()
+            except Exception:
+                pass
+            self._playwright = None
+
+
+def _page_matches_route(title: str, body_text: str, origin: str, destination: str) -> bool:
+    """Verify rendered page actually reflects the requested origin or destination."""
+    haystack = f"{title}\n{body_text}".upper()
+    return (
+        bool(re.search(rf"\b{re.escape(origin)}\b", haystack))
+        or bool(re.search(rf"\b{re.escape(destination)}\b", haystack))
+    )
+
+
+def fetch_via_playwright_isolated(
+    lazy_pw: _LazyPlaywright,
+    route: dict[str, Any],
+) -> tuple[list[ParsedItinerary], str, str, int, str, str, str]:
+    """Isolated per-route Playwright fallback navigating directly to `?q=...`."""
+    origin = str(route["origin"]).strip().upper()
+    destination = str(route["destination"]).strip().upper()
+    stops_bucket = route.get("stops_bucket")
+    natural_url = build_natural_query_url(route)
+
+    browser = lazy_pw.get_browser()
+    context: BrowserContext | None = None
+    page: Page | None = None
+    final_url = natural_url
+    title = ""
+    li_count = 0
+    body_snippet = ""
+    screenshot_path = ""
+
+    try:
+        context = browser.new_context(
+            locale="en-IN",
+            timezone_id="Asia/Kolkata",
+            viewport={"width": 1366, "height": 900},
+            user_agent=CHROME_USER_AGENT,
+            extra_http_headers={"Accept-Language": "en-IN,en;q=0.9"},
+        )
+        context.add_init_script(
+            "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
+        )
+        page = context.new_page()
+        page.goto(natural_url, wait_until="domcontentloaded", timeout=30000)
+        handle_consent_if_present(page)
+        wait_for_flight_results(page, timeout_ms=22000)
+
+        final_url = page.url or natural_url
+        try:
+            title = page.title() or ""
+        except Exception:
+            title = ""
+        try:
+            raw_body = page.evaluate(
+                "() => (document.body && document.body.innerText) ? document.body.innerText : ''"
+            )
+            body_text = str(raw_body or "")
+        except Exception:
+            body_text = ""
+
+        itineraries: list[ParsedItinerary] = []
+        if _page_matches_route(title, body_text, origin, destination):
+            itineraries = _extract_from_rendered_page(page, stops_bucket)
+        else:
+            compact_body = re.sub(r"\s+", " ", body_text).strip()[:200]
+            body_snippet = f"[route_mismatch] {compact_body}"
+
+        if not itineraries:
+            try:
+                li_count = int(page.evaluate("() => document.querySelectorAll('li').length"))
+            except Exception:
+                li_count = 0
+            if not body_snippet:
+                body_snippet = re.sub(r"\s+", " ", body_text).strip()[:240]
+            try:
+                os.makedirs("worker", exist_ok=True)
+                screenshot_path = os.path.join("worker", f"debug_{origin}_{destination}.png")
+                page.screenshot(path=screenshot_path, full_page=False)
+            except Exception:
+                screenshot_path = ""
+
+        return (
+            itineraries,
+            final_url,
+            title,
+            li_count,
+            body_snippet,
+            screenshot_path,
+            "pw_q",
+        )
+    finally:
+        if page is not None:
+            try:
+                page.close()
+            except Exception:
+                pass
+        if context is not None:
+            try:
+                context.close()
+            except Exception:
+                pass
 
 
 def poll_single_route(
     conn: psycopg.Connection[dict[str, Any]],
-    context: BrowserContext,
+    lazy_pw: _LazyPlaywright,
     route: dict[str, Any],
 ) -> None:
-    """Fetch fares for one route via Playwright Chromium and persist SCD Type 2 changes atomically."""
+    """Fetch fares via fli (primary) with lazy isolated Playwright fallback and persist SCD-2."""
     route_id = str(route["route_id"])
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
@@ -1019,7 +1330,6 @@ def poll_single_route(
     depart_str = depart_dt.isoformat()
     today_utc = datetime.now(timezone.utc).date()
     days_to_depart = max(0, (depart_dt - today_utc).days)
-    currency = str(route.get("currency") or "INR").strip().upper()
 
     started = time.perf_counter()
     now_utc = datetime.now(timezone.utc)
@@ -1028,22 +1338,25 @@ def poll_single_route(
     li_count = 0
     body_snippet = ""
     screenshot_path = ""
-    via = "tfs"
-    tfs_ms = 0
-    tfs_title = ""
+    source_layer = "fli_rpc"
+    via = "fli"
+    fli_err: str | None = None
 
     try:
-        (
-            itineraries,
-            final_url,
-            page_title,
-            li_count,
-            body_snippet,
-            screenshot_path,
-            via,
-            tfs_ms,
-            tfs_title,
-        ) = fetch_via_playwright(context, route)
+        itineraries, source_layer, via, fli_err = fetch_via_fli(route)
+
+        if not itineraries:
+            (
+                itineraries,
+                final_url,
+                page_title,
+                li_count,
+                body_snippet,
+                screenshot_path,
+                via,
+            ) = fetch_via_playwright_isolated(lazy_pw, route)
+            source_layer = "playwright_gf"
+
         latency_ms = int(round((time.perf_counter() - started) * 1000))
     except Exception as exc:
         latency_ms = int(round((time.perf_counter() - started) * 1000))
@@ -1078,9 +1391,10 @@ def poll_single_route(
                     (run_id, route_id, now_utc, "error"[:20], latency_ms, WORKER_REGION[:24]),
                 )
 
+        fli_note = f" | fli_err={fli_err[:120]}" if fli_err else ""
         print(
             f"[ERROR] {origin}->{destination} ({depart_str}) | "
-            f"latency={latency_ms}ms | fails={fails} | "
+            f"latency={latency_ms}ms | fails={fails}{fli_note} | "
             f"{type(exc).__name__} at {location}: {exc}"
         )
         return
@@ -1118,10 +1432,10 @@ def poll_single_route(
 
         display_url = (final_url or "")[:260]
         clean_title = (page_title or "").replace("\n", " ").strip()[:120]
+        fli_note = f" | fli_err={fli_err[:120]}" if fli_err else ""
         print(
             f"[EMPTY] {origin}->{destination} ({depart_str}) | "
-            f"latency={latency_ms}ms | fails={fails} | "
-            f"tfs_ms={tfs_ms} tfs_title={tfs_title!r} | "
+            f"latency={latency_ms}ms | fails={fails}{fli_note} | "
             f"li={li_count} | screenshot={screenshot_path or 'none'} | "
             f"final_url={display_url} | title={clean_title!r} | "
             f"body={body_snippet!r}"
@@ -1200,7 +1514,7 @@ def poll_single_route(
                         item.stops,
                         item.duration_min,
                         item.price_inr,
-                        SOURCE_LAYER[:16],
+                        source_layer[:16],
                         True,
                         now_utc,
                         None,
@@ -1235,11 +1549,13 @@ def poll_single_route(
             )
 
     cheapest = itineraries[0]
+    fli_note = f" | fli_err={fli_err[:120]}" if fli_err else ""
     print(
         f"[OK] {origin}->{destination} ({depart_str}) | "
         f"cheapest=INR {cheapest.price_inr:,} ({cheapest.airline_code}) | "
         f"inserted={inserted_count} unchanged={unchanged_count} | "
-        f"via={via} | latency={latency_ms}ms | next=+{next_hours}h"
+        f"via={via} | source={source_layer}{fli_note} | "
+        f"latency={latency_ms}ms | next=+{next_hours}h"
     )
 
 
@@ -1309,52 +1625,22 @@ def main() -> int:
         routes = fetch_due_routes(conn, force=bool(args.force), limit=limit)
         print(
             f"AviaLedger Poller starting: {len(routes)} route(s) queued "
-            f"(force={bool(args.force)}, limit={limit}, region={WORKER_REGION}, source={SOURCE_LAYER})"
+            f"(force={bool(args.force)}, limit={limit}, region={WORKER_REGION}, primary=fli_rpc, fallback=playwright_gf)"
         )
 
         if not routes:
             print("AviaLedger Poller completed (no routes due).")
             return 0
 
-        playwright = sync_playwright().start()
-        browser = None
-        context = None
+        lazy_pw = _LazyPlaywright()
         try:
-            browser = playwright.chromium.launch(
-                headless=True,
-                args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
-            )
-            context = browser.new_context(
-                locale="en-IN",
-                timezone_id="Asia/Kolkata",
-                viewport={"width": 1366, "height": 900},
-                user_agent=CHROME_USER_AGENT,
-                extra_http_headers={"Accept-Language": "en-IN,en;q=0.9"},
-            )
-            context.add_init_script(
-                "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
-            )
-
             for idx, route in enumerate(routes):
                 if idx > 0:
                     delay = random.uniform(JITTER_MIN_SEC, JITTER_MAX_SEC)
                     time.sleep(delay)
-                poll_single_route(conn, context, route)
+                poll_single_route(conn, lazy_pw, route)
         finally:
-            if context is not None:
-                try:
-                    context.close()
-                except Exception:
-                    pass
-            if browser is not None:
-                try:
-                    browser.close()
-                except Exception:
-                    pass
-            try:
-                playwright.stop()
-            except Exception:
-                pass
+            lazy_pw.close()
 
     print("AviaLedger Poller completed.")
     return 0
