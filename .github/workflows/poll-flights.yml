@@ -1,6 +1,12 @@
 name: Poll Flight Prices
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - "worker/**"
+      - ".github/workflows/poll-flights.yml"
   schedule:
     - cron: "17 */2 * * *"
   workflow_dispatch:
@@ -40,8 +46,10 @@ jobs:
       - name: Run AviaLedger flight fare poller
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_ALL: ${{ inputs.force_all }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force_all }}" = "true" ]; then
+          if [ "$EVENT_NAME" = "push" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$FORCE_ALL" = "true" ]; }; then
             python worker/poll_flights.py --force
           else
             python worker/poll_flights.py

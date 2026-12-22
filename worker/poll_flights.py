@@ -447,9 +447,12 @@ def build_natural_query_url(route: dict[str, Any]) -> str:
     )
 
     if return_str:
-        query_text = f"Flights from {origin} to {destination} on {depart_str} through {return_str}"
+        query_text = (
+            f"Round trip flights from {origin} to {destination} "
+            f"departing {depart_str} returning {return_str}"
+        )
     else:
-        query_text = f"Flights from {origin} to {destination} on {depart_str} oneway"
+        query_text = f"One-way flights from {origin} to {destination} on {depart_str}"
 
     cabin_key = str(route.get("cabin") or "ECONOMY").strip().upper()
     cabin_phrases = {
@@ -704,25 +707,31 @@ def _extract_from_rendered_page(
     return itineraries
 
 
-def wait_for_flight_results(page: Page, timeout_ms: int = 20000) -> None:
+def wait_for_flight_results(page: Page, timeout_ms: int = 22000) -> None:
     """Wait until hydrated flight cards with fares appear or Google reports no results."""
     try:
         page.wait_for_function(
             """() => {
-                const fareRe = /₹|INR|rupees/i;
                 const bodyText = (document.body && document.body.innerText) || "";
+                if (bodyText.includes("Loading results")) {
+                    return false;
+                }
+                const cardFareRe = /(?:₹|INR)\\s*\\d|\\d[\\d,]*\\s+Indian rupees/i;
                 const cards = document.querySelectorAll("li.pIav2d");
                 for (const card of cards) {
                     const text = (card.innerText || "") + " " + (card.getAttribute("aria-label") || "");
-                    if (fareRe.test(text)) {
+                    if (cardFareRe.test(text)) {
                         return true;
                     }
                 }
-                const priceEls = document.querySelectorAll(
-                    '[aria-label*="Indian rupees"], [aria-label*="INR"], [aria-label*="₹"]'
-                );
-                if (priceEls.length > 0 && !bodyText.includes("Loading results")) {
-                    return true;
+                const itinCueRe = /(?:Nonstop|\\d+\\s+stop|Leaves\\s)/i;
+                const fareCueRe = /(?:Indian rupees|INR|₹)/i;
+                const labeledEls = document.querySelectorAll("[aria-label]");
+                for (const el of labeledEls) {
+                    const aria = el.getAttribute("aria-label") || "";
+                    if (itinCueRe.test(aria) && fareCueRe.test(aria)) {
+                        return true;
+                    }
                 }
                 if (
                     bodyText.includes("No flights found") ||
@@ -736,13 +745,13 @@ def wait_for_flight_results(page: Page, timeout_ms: int = 20000) -> None:
         )
     except Exception:
         pass
-    page.wait_for_timeout(1200)
+    page.wait_for_timeout(1500)
 
 
 def fetch_via_playwright(
     context: BrowserContext,
     route: dict[str, Any],
-) -> tuple[list[ParsedItinerary], str, str, int, str, str, str]:
+) -> tuple[list[ParsedItinerary], str, str, int, str, str, str, int, str]:
     """Render Google Flights in headless Chromium and extract top-3 itineraries."""
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
@@ -758,21 +767,29 @@ def fetch_via_playwright(
     body_snippet = ""
     screenshot_path = ""
     via = "tfs"
+    tfs_ms = 0
+    tfs_title = ""
 
     try:
         # Primary attempt: canonical CBwQAh... tfs= protobuf URL
+        tfs_started = time.perf_counter()
         page.goto(tfs_url, wait_until="domcontentloaded", timeout=30000)
         handle_consent_if_present(page)
-        wait_for_flight_results(page, timeout_ms=20000)
+        wait_for_flight_results(page, timeout_ms=22000)
 
         itineraries = _extract_from_rendered_page(page, stops_bucket)
+        tfs_ms = int(round((time.perf_counter() - tfs_started) * 1000))
+        try:
+            tfs_title = (page.title() or "").replace("\n", " ").strip()[:120]
+        except Exception:
+            tfs_title = ""
 
         # Fallback attempt: plain-English /travel/flights?q=... URL (NO /search)
         if not itineraries:
             via = "q"
             page.goto(natural_url, wait_until="domcontentloaded", timeout=30000)
             handle_consent_if_present(page)
-            wait_for_flight_results(page, timeout_ms=20000)
+            wait_for_flight_results(page, timeout_ms=22000)
 
             itineraries = _extract_from_rendered_page(page, stops_bucket)
 
@@ -801,7 +818,17 @@ def fetch_via_playwright(
             except Exception:
                 screenshot_path = ""
 
-        return itineraries, final_url, title, li_count, body_snippet, screenshot_path, via
+        return (
+            itineraries,
+            final_url,
+            title,
+            li_count,
+            body_snippet,
+            screenshot_path,
+            via,
+            tfs_ms,
+            tfs_title,
+        )
     finally:
         try:
             page.close()
@@ -1002,6 +1029,8 @@ def poll_single_route(
     body_snippet = ""
     screenshot_path = ""
     via = "tfs"
+    tfs_ms = 0
+    tfs_title = ""
 
     try:
         (
@@ -1012,6 +1041,8 @@ def poll_single_route(
             body_snippet,
             screenshot_path,
             via,
+            tfs_ms,
+            tfs_title,
         ) = fetch_via_playwright(context, route)
         latency_ms = int(round((time.perf_counter() - started) * 1000))
     except Exception as exc:
@@ -1090,6 +1121,7 @@ def poll_single_route(
         print(
             f"[EMPTY] {origin}->{destination} ({depart_str}) | "
             f"latency={latency_ms}ms | fails={fails} | "
+            f"tfs_ms={tfs_ms} tfs_title={tfs_title!r} | "
             f"li={li_count} | screenshot={screenshot_path or 'none'} | "
             f"final_url={display_url} | title={clean_title!r} | "
             f"body={body_snippet!r}"
