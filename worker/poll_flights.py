@@ -16,7 +16,9 @@ import re
 import sys
 import time
 import traceback
+import urllib.error
 import urllib.parse
+import urllib.request
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -1145,7 +1147,7 @@ def fetch_via_curl_cffi(
     last_url = tfs_url
     last_title = ""
 
-    for attempt in range(1, 4):
+    for attempt in range(1, 2):
         session = None
         try:
             session = cffi_requests.Session(impersonate="chrome")
@@ -1175,21 +1177,14 @@ def fetch_via_curl_cffi(
             if resp.status_code != 200 or blocked or last_ds1_len < 1000:
                 if blocked:
                     last_status = f"{resp.status_code}:blocked"
-                if attempt < 3:
-                    time.sleep(random.uniform(2.5, 4.5))
                 continue
 
             itineraries = parse_ds1_payload(html, stops_bucket=stops_bucket)
             if itineraries:
                 return (itineraries, last_status, last_ds1_len, last_ds1_head, last_url, last_title)
-
-            if attempt < 3:
-                time.sleep(random.uniform(2.5, 4.5))
         except Exception as exc:
             last_status = f"err:{type(exc).__name__}"
             last_ds1_head = re.sub(r"\s+", " ", str(exc)).strip()[:120] or "error"
-            if attempt < 3:
-                time.sleep(random.uniform(2.5, 4.5))
         finally:
             if session is not None:
                 try:
@@ -1198,6 +1193,138 @@ def fetch_via_curl_cffi(
                     pass
 
     return ([], last_status, last_ds1_len, last_ds1_head, last_url, last_title)
+
+
+def fetch_via_serpapi(
+    route: dict[str, Any],
+) -> tuple[list[ParsedItinerary], str | None, str | None, str | None]:
+    """Layer 3 fallback using SerpApi Google Flights via Python stdlib only."""
+    api_key = os.environ.get("SERPAPI_API_KEY", "").strip()
+    if not api_key:
+        return ([], None, None, "no_api_key")
+
+    origin = str(route["origin"]).strip().upper()
+    destination = str(route["destination"]).strip().upper()
+    depart_val = route["depart_date"]
+    depart_str = (
+        depart_val.isoformat()
+        if isinstance(depart_val, date)
+        else str(depart_val)[:10]
+    )
+    return_val = route.get("return_date")
+    return_str = (
+        return_val.isoformat()
+        if isinstance(return_val, date)
+        else (str(return_val)[:10] if return_val else None)
+    )
+    cabin_upper = str(route.get("cabin") or "ECONOMY").strip().upper()
+    travel_class = {
+        "ECONOMY": "1",
+        "PREMIUM_ECONOMY": "2",
+        "BUSINESS": "3",
+        "FIRST": "4",
+    }.get(cabin_upper, "1")
+    currency = str(route.get("currency") or "INR").strip().upper()
+
+    params: dict[str, str] = {
+        "engine": "google_flights",
+        "departure_id": origin,
+        "arrival_id": destination,
+        "outbound_date": depart_str,
+        "type": "1" if return_str else "2",
+        "currency": currency,
+        "gl": "in",
+        "hl": "en",
+        "adults": "1",
+        "sort_by": "2",
+        "travel_class": travel_class,
+        "api_key": api_key,
+    }
+    if return_str:
+        params["return_date"] = return_str
+
+    req_url = f"https://serpapi.com/search.json?{urllib.parse.urlencode(params)}"
+    req = urllib.request.Request(req_url, headers={"Accept": "application/json"})
+
+    def _scrub_secret(msg: str) -> str:
+        if api_key and api_key in msg:
+            return msg.replace(api_key, "[REDACTED]")
+        return msg
+
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            raw_body = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        return ([], None, None, _scrub_secret(f"http_error:{exc.code}"))
+    except urllib.error.URLError as exc:
+        reason = type(exc.reason).__name__ if exc.reason else "URLError"
+        return ([], None, None, _scrub_secret(f"url_error:{reason}"))
+    except Exception as exc:
+        return ([], None, None, _scrub_secret(f"req_error:{type(exc).__name__}"))
+
+    try:
+        data = json.loads(raw_body)
+    except json.JSONDecodeError:
+        return ([], None, None, "json_decode_error")
+
+    if not isinstance(data, dict):
+        return ([], None, None, "invalid_payload")
+
+    if "error" in data and data["error"]:
+        err_msg = _scrub_secret(re.sub(r"\s+", " ", str(data["error"])).strip())
+        return ([], None, None, f"api_error:{err_msg[:120]}")
+
+    candidates: list[Any] = []
+    for key in ("best_flights", "other_flights"):
+        group = data.get(key)
+        if isinstance(group, list):
+            candidates.extend(group)
+
+    parsed: list[ParsedItinerary] = []
+    for item in candidates:
+        if not isinstance(item, dict):
+            continue
+        price_inr = parse_price_inr(item.get("price"))
+        if price_inr <= 0:
+            continue
+        legs_raw = item.get("flights")
+        legs = [l for l in legs_raw if isinstance(l, dict)] if isinstance(legs_raw, list) else []
+        if not legs:
+            continue
+
+        stops = max(0, len(legs) - 1)
+        total_dur_raw = item.get("total_duration")
+        if total_dur_raw is not None:
+            duration_min = parse_duration_minutes(total_dur_raw)
+        else:
+            duration_min = sum(parse_duration_minutes(l.get("duration")) for l in legs)
+        duration_min = max(0, duration_min)
+
+        first_leg = legs[0]
+        raw_fn = str(first_leg.get("flight_number") or "").strip()
+        first_token = raw_fn.split()[0].upper() if raw_fn else ""
+        if len(first_token) == 2 and first_token.isalnum():
+            airline_code = first_token
+        else:
+            norm = normalize_airline_code(first_leg.get("airline"), raw_fn)
+            airline_code = norm if norm and norm != "UNK" else "XX"
+
+        flight_numbers = (raw_fn or f"{airline_code}-FLT")[:48]
+        parsed.append(
+            ParsedItinerary(
+                airline_code=airline_code[:8],
+                flight_numbers=flight_numbers,
+                stops=stops,
+                duration_min=duration_min,
+                price_inr=price_inr,
+            )
+        )
+
+    stops_bucket = route.get("stops_bucket")
+    itineraries = filter_itineraries_by_stops(_dedupe_itineraries(parsed), stops_bucket)
+    if not itineraries:
+        return ([], None, None, "no_matching_flights")
+    return (itineraries, "serpapi_gf", "serpapi", None)
 
 
 def fetch_via_playwright_ui(
@@ -1327,7 +1454,7 @@ def fetch_via_playwright_ui(
 
         # DOM FALLBACK: wait for client-rendered flight results
         ui_step = "wait_results"
-        wait_for_flight_results(page, timeout_ms=20000)
+        wait_for_flight_results(page, timeout_ms=15000)
         page.wait_for_timeout(1200)
 
         ui_step = "parse_dom"
@@ -1336,8 +1463,9 @@ def fetch_via_playwright_ui(
         if route_matched:
             itineraries = _extract_from_rendered_page(page, stops_bucket)
 
-        # One clean reload retry if DOM fallback yielded 0 itineraries
-        if not itineraries:
+        # Skip reload retry when SerpApi Layer 3 fallback is configured
+        has_serpapi = bool(os.environ.get("SERPAPI_API_KEY", "").strip())
+        if not itineraries and not has_serpapi:
             ui_step = "reload_retry"
             page.reload(wait_until="domcontentloaded", timeout=25000)
             handle_consent_if_present(page)
@@ -1470,6 +1598,7 @@ def poll_single_route(
     cffi_status = "none"
     cffi_ds1_len = 0
     cffi_ds1_head = "none"
+    serpapi_err: str | None = None
 
     try:
         itineraries, cffi_status, cffi_ds1_len, cffi_ds1_head, final_url, page_title = (
@@ -1495,6 +1624,13 @@ def poll_single_route(
                 rpc_log,
                 ds1_len,
             ) = fetch_via_playwright_ui(browser, route)
+        if not itineraries:
+            sp_itins, sp_source, sp_via, serpapi_err = fetch_via_serpapi(route)
+            if sp_itins:
+                itineraries = sp_itins
+                source_layer = sp_source or "serpapi_gf"
+                via = sp_via or "serpapi"
+                ui_step = "ok_serpapi"
         latency_ms = int(round((time.perf_counter() - started) * 1000))
     except Exception as exc:
         latency_ms = int(round((time.perf_counter() - started) * 1000))
@@ -1573,7 +1709,7 @@ def poll_single_route(
             f"[EMPTY] {origin}->{destination} ({depart_str}) | "
             f"latency={latency_ms}ms | fails={fails} | via={via} | ui_step={ui_step} | "
             f"cffi_status={cffi_status} | cffi_ds1_len={cffi_ds1_len} | "
-            f"cffi_ds1_head={cffi_ds1_head!r} | "
+            f"cffi_ds1_head={cffi_ds1_head!r} | serpapi_err={serpapi_err or 'none'} | "
             f"li={li_count} | html_len={html_len} | ds1_len={ds1_len} | rpc={rpc_log} | "
             f"price_hits={price_hits!r} | "
             f"screenshot={screenshot_path or 'none'} | "
@@ -1584,7 +1720,7 @@ def poll_single_route(
 
     inserted_count = 0
     unchanged_count = 0
-    next_hours = next_poll_interval_hours(route.get("poll_tier"))
+    next_hours = 8 if days_to_depart <= 14 else 12
     next_poll = now_utc + timedelta(hours=next_hours)
     run_id = f"poll-gha-{uuid.uuid4().hex[:16]}"
 
