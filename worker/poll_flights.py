@@ -1024,10 +1024,53 @@ def _page_matches_route(title: str, body_text: str, origin: str, destination: st
     )
 
 
+def _collect_price_diagnostics(page: Page, body_text: str) -> tuple[str, int]:
+    """Collect compact fare regex matches and HTML length for EMPTY diagnostics."""
+    html_len = 0
+    try:
+        html_len = len(page.content() or "")
+    except Exception:
+        html_len = 0
+
+    candidates: list[str] = []
+    try:
+        aria_texts = page.evaluate(
+            """() => Array.from(document.querySelectorAll('[aria-label]'))
+                .map(el => el.getAttribute('aria-label') || '')
+                .filter(Boolean)"""
+        )
+        if isinstance(aria_texts, list):
+            candidates.extend(str(a) for a in aria_texts)
+    except Exception:
+        pass
+
+    if body_text:
+        candidates.append(body_text)
+
+    pattern = re.compile(
+        r"(?:.{0,20}(?:₹\s*[\d,]+|\bINR\s*[\d,]+|\d[\d,]*\s*indian\s+rupees?).{0,25}"
+        r"|\b\d[\d,]*\b.{0,25}\b(?:flight|stop|hr)\b"
+        r"|\b(?:flight|stop|hr)\b.{0,25}\b\d[\d,]*\b)",
+        flags=re.IGNORECASE,
+    )
+    hits: list[str] = []
+    seen: set[str] = set()
+    for text in candidates:
+        for match in pattern.finditer(text):
+            snippet = re.sub(r"\s+", " ", match.group(0)).strip()[:64]
+            if snippet and snippet not in seen:
+                seen.add(snippet)
+                hits.append(snippet)
+                if len(hits) >= 3:
+                    return ("; ".join(hits), html_len)
+
+    return ("; ".join(hits) if hits else "none", html_len)
+
+
 def fetch_via_playwright_ui(
     browser: Browser,
     route: dict[str, Any],
-) -> tuple[list[ParsedItinerary], str, str, int, str, str, str, str]:
+) -> tuple[list[ParsedItinerary], str, str, int, str, str, str, str, str, int]:
     """Drive Google Flights search UI in a fresh isolated BrowserContext per route."""
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
@@ -1056,6 +1099,8 @@ def fetch_via_playwright_ui(
     body_snippet = ""
     screenshot_path = ""
     ui_step = "init"
+    price_hits = "none"
+    html_len = 0
 
     try:
         context = browser.new_context(
@@ -1162,7 +1207,7 @@ def fetch_via_playwright_ui(
 
         # Wait for hydrated flight results
         ui_step = "wait_results"
-        wait_for_flight_results(page, timeout_ms=25000)
+        wait_for_flight_results(page, timeout_ms=35000)
 
         ui_step = "parse_results"
         final_url = page.url or home_url
@@ -1179,9 +1224,56 @@ def fetch_via_playwright_ui(
             body_text = ""
 
         itineraries: list[ParsedItinerary] = []
-        if _page_matches_route(title, body_text, origin, destination):
+        route_matched = _page_matches_route(title, body_text, origin, destination)
+        if route_matched:
             itineraries = _extract_from_rendered_page(page, stops_bucket)
-        else:
+
+        if "loading results" in body_text.lower() or not itineraries:
+            ui_step = "scroll_retry"
+            try:
+                page.evaluate("() => window.scrollBy(0, 700)")
+                page.wait_for_timeout(2000)
+                page.evaluate("() => window.scrollBy(0, 700)")
+                page.wait_for_timeout(2000)
+                page.evaluate("() => window.scrollTo(0, 0)")
+            except Exception:
+                pass
+
+            try:
+                page.wait_for_function(
+                    """() => {
+                        const text = (document.body && document.body.innerText) || "";
+                        if (/(?:₹|INR|rupees)/i.test(text)) {
+                            return true;
+                        }
+                        return document.querySelectorAll("li.pIav2d").length > 0;
+                    }""",
+                    timeout=15000,
+                )
+            except Exception:
+                pass
+            page.wait_for_timeout(1000)
+
+            final_url = page.url or final_url
+            try:
+                title = page.title() or title
+            except Exception:
+                pass
+            try:
+                raw_body = page.evaluate(
+                    "() => (document.body && document.body.innerText) ? document.body.innerText : ''"
+                )
+                body_text = str(raw_body or "")
+            except Exception:
+                pass
+
+            route_matched = _page_matches_route(title, body_text, origin, destination)
+            if route_matched:
+                retried = _extract_from_rendered_page(page, stops_bucket)
+                if retried or not itineraries:
+                    itineraries = retried
+
+        if not itineraries and not route_matched:
             compact_body = re.sub(r"\s+", " ", body_text).strip()[:200]
             body_snippet = f"[route_mismatch] {compact_body}"
 
@@ -1190,6 +1282,7 @@ def fetch_via_playwright_ui(
                 li_count = int(page.evaluate("() => document.querySelectorAll('li').length"))
             except Exception:
                 li_count = 0
+            price_hits, html_len = _collect_price_diagnostics(page, body_text)
             if not body_snippet:
                 body_snippet = re.sub(r"\s+", " ", body_text).strip()[:240]
             try:
@@ -1210,6 +1303,8 @@ def fetch_via_playwright_ui(
             screenshot_path,
             "pw_ui",
             ui_step,
+            price_hits,
+            html_len,
         )
     except Exception as exc:
         final_url = (page.url if page is not None else home_url) or home_url
@@ -1234,6 +1329,8 @@ def fetch_via_playwright_ui(
             screenshot_path,
             "pw_ui",
             ui_step,
+            price_hits,
+            html_len,
         )
     finally:
         if page is not None:
@@ -1277,6 +1374,8 @@ def poll_single_route(
     source_layer = SOURCE_LAYER
     via = "pw_ui"
     ui_step = "init"
+    price_hits = "none"
+    html_len = 0
 
     try:
         (
@@ -1288,6 +1387,8 @@ def poll_single_route(
             screenshot_path,
             via,
             ui_step,
+            price_hits,
+            html_len,
         ) = fetch_via_playwright_ui(browser, route)
         latency_ms = int(round((time.perf_counter() - started) * 1000))
     except Exception as exc:
@@ -1366,7 +1467,8 @@ def poll_single_route(
         print(
             f"[EMPTY] {origin}->{destination} ({depart_str}) | "
             f"latency={latency_ms}ms | fails={fails} | ui_step={ui_step} | "
-            f"li={li_count} | screenshot={screenshot_path or 'none'} | "
+            f"li={li_count} | html_len={html_len} | price_hits={price_hits!r} | "
+            f"screenshot={screenshot_path or 'none'} | "
             f"final_url={display_url} | title={clean_title!r} | "
             f"body={body_snippet!r}"
         )
