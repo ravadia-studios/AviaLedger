@@ -59,7 +59,7 @@ export function TopNavbar({ onOpenPalette }: { onOpenPalette: () => void }) {
   const { openAddModal } = useRoutes();
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-[#0D0A08]/80 backdrop-blur-xl border-b border-[#E8D6B3]/[0.09]">
+    <header className="sticky top-0 z-40 w-full bg-[#0D0A08]/88 backdrop-blur-md border-b border-[#E8D6B3]/[0.09]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex h-16 items-center justify-between gap-4">
           {/* Left: Brand Crest */}

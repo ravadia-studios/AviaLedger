@@ -521,12 +521,14 @@ async function seedIfEmpty(sql: NeonSqlClient): Promise<void> {
   }
 }
 
-let bootstrapPromise: Promise<boolean> | null = null;
+const globalForAviaDb = globalThis as typeof globalThis & {
+  __aviaBootstrapPromise?: Promise<boolean> | null;
+};
 
 /**
- * Idempotent, process-cached database bootstrap.
- * Ensures all 4 SCD Type 2 tables & indexes exist and seeds starter corridors
- * when `tracked_routes` is empty.
+ * Idempotent, instance-cached database bootstrap (memoized on globalThis).
+ * Ensures all SCD Type 2 tables & indexes exist and seeds starter corridors
+ * when `tracked_routes` is empty — executing at most once per serverless cold start.
  *
  * Returns `true` when Neon is configured and ready, `false` when DATABASE_URL is absent.
  */
@@ -534,18 +536,18 @@ export async function ensureDatabaseReady(): Promise<boolean> {
   const sql = getSql();
   if (!sql) return false;
 
-  if (!bootstrapPromise) {
-    bootstrapPromise = (async () => {
+  if (!globalForAviaDb.__aviaBootstrapPromise) {
+    globalForAviaDb.__aviaBootstrapPromise = (async () => {
       try {
         await createSchema(sql);
         await seedIfEmpty(sql);
         return true;
       } catch (err) {
-        bootstrapPromise = null;
+        globalForAviaDb.__aviaBootstrapPromise = null;
         throw err;
       }
     })();
   }
 
-  return bootstrapPromise;
+  return globalForAviaDb.__aviaBootstrapPromise;
 }

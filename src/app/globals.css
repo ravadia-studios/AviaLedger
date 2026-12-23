@@ -5,7 +5,7 @@
 :root {
   --bg-canvas: #0d0a08;
   --surface-1: #15100c;
-  --surface-2: rgba(28, 22, 17, 0.78);
+  --surface-2: rgba(21, 16, 12, 0.88);
   --surface-3: #221b15;
   --border-warm: rgba(232, 214, 179, 0.11);
   --border-warm-hover: rgba(232, 214, 179, 0.24);
@@ -45,8 +45,8 @@
     overflow: hidden;
     background: linear-gradient(135deg, #f3e1bf 0%, #d4ae6a 100%);
     color: #140f0a;
-    box-shadow: 0 0 28px rgba(212, 174, 106, 0.22);
-    transition: filter 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+    box-shadow: 0 0 24px rgba(212, 174, 106, 0.2);
+    transition: transform 160ms ease, opacity 160ms ease;
   }
 
   .btn-champagne::after {
@@ -56,25 +56,24 @@
     background: linear-gradient(
       115deg,
       transparent 20%,
-      rgba(255, 255, 255, 0.45) 50%,
+      rgba(255, 255, 255, 0.42) 50%,
       transparent 80%
     );
-    transform: translateX(-120%) skewX(-18deg);
-    transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform: translate3d(-120%, 0, 0) skewX(-18deg);
+    transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
     pointer-events: none;
   }
 
   .btn-champagne:hover:not(:disabled) {
-    filter: brightness(1.06);
-    box-shadow: 0 0 36px rgba(212, 174, 106, 0.34);
+    opacity: 0.94;
   }
 
   .btn-champagne:hover:not(:disabled)::after {
-    transform: translateX(120%) skewX(-18deg);
+    transform: translate3d(120%, 0, 0) skewX(-18deg);
   }
 
   .btn-champagne:active:not(:disabled) {
-    transform: scale(0.985);
+    transform: scale3d(0.985, 0.985, 1);
   }
 
   .glass-panel {
@@ -85,12 +84,12 @@
 
   .glass-bronze {
     background-color: var(--surface-2);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     border: 1px solid rgba(232, 214, 179, 0.16);
     box-shadow:
       inset 0 1px 0 rgba(243, 225, 191, 0.1),
-      0 24px 64px rgba(0, 0, 0, 0.6);
+      0 20px 52px rgba(0, 0, 0, 0.56);
   }
 
   .glass-panel-interactive {
@@ -127,26 +126,35 @@
   }
 }
 
-/* Luxury Motion Keyframes */
+/* Pure Compositor Luxury Motion Keyframes (opacity + transform only, zero filter blur) */
 @keyframes fadeUpReveal {
   from {
     opacity: 0;
-    transform: translateY(18px);
-    filter: blur(6px);
+    transform: translate3d(0, 12px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
-    filter: blur(0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes fadeUpHero {
+  from {
+    opacity: 0.88;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes kenBurnsSlow {
   0% {
-    transform: scale(1.06) translate3d(0, 0, 0);
+    transform: scale3d(1.04, 1.04, 1) translate3d(0, 0, 0);
   }
   100% {
-    transform: scale(1.13) translate3d(-1.5%, -1%, 0);
+    transform: scale3d(1.1, 1.1, 1) translate3d(-1.2%, -0.8%, 0);
   }
 }
 
@@ -167,12 +175,12 @@
 
 @keyframes radarPing {
   0% {
-    transform: scale(0.8);
-    opacity: 0.75;
+    transform: scale3d(0.85, 0.85, 1);
+    opacity: 0.72;
   }
   80%,
   100% {
-    transform: scale(2.4);
+    transform: scale3d(2.3, 2.3, 1);
     opacity: 0;
   }
 }
@@ -180,10 +188,10 @@
 @keyframes floatGentle {
   0%,
   100% {
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
   50% {
-    transform: translateY(-4px);
+    transform: translate3d(0, -4px, 0);
   }
 }
 
@@ -199,49 +207,58 @@
 @keyframes rangeDotSlide {
   0%,
   100% {
-    left: 22%;
+    transform: translate3d(-14px, -50%, 0);
   }
   50% {
-    left: 68%;
+    transform: translate3d(14px, -50%, 0);
   }
 }
 
 .anim-rise {
   opacity: 0;
-  animation: fadeUpReveal 720ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: fadeUpReveal 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.anim-rise-hero {
+  animation: fadeUpHero 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .anim-delay-1 {
-  animation-delay: 80ms;
+  animation-delay: 40ms;
 }
 .anim-delay-2 {
-  animation-delay: 160ms;
+  animation-delay: 80ms;
 }
 .anim-delay-3 {
-  animation-delay: 240ms;
+  animation-delay: 120ms;
 }
 .anim-delay-4 {
-  animation-delay: 320ms;
+  animation-delay: 160ms;
 }
 .anim-delay-5 {
-  animation-delay: 420ms;
+  animation-delay: 200ms;
 }
 
 .anim-kenburns {
-  animation: kenBurnsSlow 26s ease-in-out infinite alternate;
+  animation: kenBurnsSlow 28s ease-in-out infinite alternate;
   will-change: transform;
 }
 
 .anim-draw-stroke {
   stroke-dasharray: 2400;
   stroke-dashoffset: 2400;
-  animation: drawStroke 1100ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: drawStroke 850ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.anim-ticker-wrap {
+  contain: layout paint;
 }
 
 .anim-ticker {
   display: flex;
   width: max-content;
-  animation: tickerScroll 34s linear infinite;
+  will-change: transform;
+  animation: tickerScroll 36s linear infinite;
 }
 
 .anim-ticker:hover {
@@ -261,6 +278,7 @@
 }
 
 .anim-range-slide {
+  left: 50%;
   animation: rangeDotSlide 4.5s ease-in-out infinite;
 }
 
@@ -302,6 +320,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .anim-rise,
+  .anim-rise-hero,
   .anim-kenburns,
   .anim-draw-stroke,
   .anim-ticker,
@@ -312,7 +331,6 @@
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
-    filter: none !important;
     stroke-dashoffset: 0 !important;
   }
   .btn-champagne::after {

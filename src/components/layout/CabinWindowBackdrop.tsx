@@ -22,8 +22,11 @@ export function CabinWindowBackdrop() {
     >
       {!imgFailed ? (
         <img
-          src="/images/hero-cabin-window.png"
+          src="/images/hero-cabin-window.jpg"
           alt=""
+          loading="eager"
+          decoding="async"
+          fetchPriority="high"
           onError={() => setImgFailed(true)}
           className="anim-kenburns absolute inset-0 w-full h-full object-cover object-right opacity-55"
         />

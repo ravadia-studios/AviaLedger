@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import {
   buildSyntheticRoute,
   SEEDED_INTERVALS,
@@ -17,6 +17,8 @@ import type { PollRun, PriceInterval, TrackedRoute } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
+const MAX_SPARKLINE_POINTS = 24;
+
 function sanitizeError(err: unknown): string {
   const message =
     err instanceof Error ? err.message : "Database request failed";
@@ -30,11 +32,37 @@ function toIsoOrNull(value: unknown): string | null {
   return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toISOString();
 }
 
+function downsampleSeries<T>(items: T[], maxPoints: number): T[] {
+  if (items.length <= maxPoints) return items;
+  const out: T[] = [];
+  const lastIdx = items.length - 1;
+  for (let i = 0; i < maxPoints; i += 1) {
+    const idx = Math.round((i / (maxPoints - 1)) * lastIdx);
+    out.push(items[idx]);
+  }
+  return out;
+}
+
+function dedupeIntervalsByMinute(list: PriceInterval[]): PriceInterval[] {
+  const byMin = new Map<number, PriceInterval>();
+  for (const iv of list) {
+    const k = Math.floor(new Date(iv.validFrom).getTime() / 60000);
+    const prev = byMin.get(k);
+    if (!prev || iv.priceInr < prev.priceInr) {
+      byMin.set(k, iv);
+    }
+  }
+  return Array.from(byMin.values()).sort(
+    (a, b) => new Date(a.validFrom).getTime() - new Date(b.validFrom).getTime()
+  );
+}
+
 function enrichRoutesWithStats(
   routes: TrackedRoute[],
   intervals: PriceInterval[],
   lastCheckedByRouteId?: Map<string, string | null>,
-  alertSubCountByRouteId?: Map<string, number>
+  alertSubCountByRouteId?: Map<string, number>,
+  summaryMode = false
 ): TrackedRoute[] {
   const byRoute = new Map<string, PriceInterval[]>();
   for (const iv of intervals) {
@@ -67,8 +95,19 @@ function enrichRoutesWithStats(
     }
 
     const best = activeCheapest ?? latest;
-    return {
+    const currentPriceInr = best ? best.priceInr : route.slot5TypicalInr;
+    const pctVsTypical =
+      route.slot5TypicalInr > 0
+        ? Math.round(
+            ((currentPriceInr - route.slot5TypicalInr) /
+              route.slot5TypicalInr) *
+              1000
+          ) / 10
+        : 0;
+
+    const base: TrackedRoute = {
       ...route,
+      ...(summaryMode ? { dailyHistory: [] } : {}),
       historicalLowInr: low ? low.priceInr : null,
       historicalLowAt: low ? low.validFrom : null,
       historicalHighInr: high ? high.priceInr : null,
@@ -76,13 +115,67 @@ function enrichRoutesWithStats(
       latestSourceLayer: best ? best.sourceLayer : null,
       lastCheckedAt: lastCheckedByRouteId?.get(route.routeId) ?? null,
       alertSubscriberCount: alertSubCountByRouteId?.get(route.routeId) ?? 0,
+      currentPriceInr,
+      currentBestAirlineCode: best ? best.airlineCode : null,
+      currentBestAirlineName: best ? best.airlineName : null,
+      currentBestFlightNumbers: best ? best.flightNumbers : null,
+      currentBestStops: best ? best.stops : null,
+      pctVsTypical,
+      intervalCount: list.length,
     };
+
+    if (summaryMode) {
+      const deduped = dedupeIntervalsByMinute(list);
+      const sampled = downsampleSeries(deduped, MAX_SPARKLINE_POINTS);
+      base.sparklinePoints = sampled.map((s) => s.priceInr);
+      base.sparklineDaysToDepart = sampled.map((s) => s.daysToDepart);
+    }
+
+    return base;
   });
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const sp = request.nextUrl.searchParams;
+  const view = sp.get("view");
+  const isSummary = view === "summary" || sp.get("summary") === "1";
+  const slugFilter = sp.get("slug")?.trim().toLowerCase() ?? "";
+
   const sql = getSql();
   if (!sql) {
+    if (slugFilter) {
+      const matched = enrichRoutesWithStats(
+        SEEDED_ROUTES,
+        SEEDED_INTERVALS
+      ).filter((r) => r.slug.toLowerCase() === slugFilter);
+      const ids = new Set(matched.map((r) => r.routeId));
+      return NextResponse.json(
+        {
+          source: "mock",
+          routes: matched,
+          intervals: SEEDED_INTERVALS.filter((iv) => ids.has(iv.routeId)),
+        },
+        { headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    if (isSummary) {
+      return NextResponse.json(
+        {
+          source: "mock",
+          view: "summary",
+          routes: enrichRoutesWithStats(
+            SEEDED_ROUTES,
+            SEEDED_INTERVALS,
+            undefined,
+            undefined,
+            true
+          ),
+        },
+        { headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
     return NextResponse.json(
       {
         source: "mock",
@@ -97,6 +190,172 @@ export async function GET() {
   try {
     await ensureDatabaseReady();
 
+    // Slim summary mode: skips poll_runs and slot5_history JSONB, returns <=24 sparkline points/route
+    if (isSummary) {
+      const [routeRows, intervalRows, subCountRows] = await Promise.all([
+        sql`
+          SELECT
+            route_id,
+            origin,
+            destination,
+            depart_date,
+            cabin,
+            stops_bucket,
+            currency,
+            pos_country,
+            target_price_inr,
+            subscriber_count,
+            last_checked_at,
+            created_at,
+            slot5_typical_inr,
+            slot5_low_inr,
+            slot5_high_inr
+          FROM tracked_routes
+          ORDER BY created_at DESC
+        `,
+        sql`
+          SELECT
+            interval_id,
+            route_id,
+            itinerary_rank,
+            airline_code,
+            flight_numbers,
+            stops,
+            duration_min,
+            price_inr,
+            source_layer,
+            is_verified,
+            valid_from,
+            valid_to,
+            days_to_depart
+          FROM price_intervals
+          ORDER BY valid_from ASC
+        `,
+        sql`
+          SELECT route_id, COUNT(*)::int AS count
+          FROM route_alert_subscriptions
+          WHERE is_active = TRUE
+          GROUP BY route_id
+        `,
+      ]);
+
+      const alertSubCountByRouteId = new Map<string, number>();
+      for (const row of subCountRows) {
+        const rec = row as Record<string, unknown>;
+        alertSubCountByRouteId.set(
+          String(rec.route_id ?? ""),
+          Number(rec.count ?? 0)
+        );
+      }
+
+      const rawRoutes = routeRows.map((row) =>
+        mapRouteRow(row as Record<string, unknown>)
+      );
+      const lastCheckedByRouteId = new Map<string, string | null>();
+      for (const row of routeRows) {
+        const rec = row as Record<string, unknown>;
+        lastCheckedByRouteId.set(
+          String(rec.route_id ?? ""),
+          toIsoOrNull(rec.last_checked_at)
+        );
+      }
+
+      const intervals = intervalRows.map((row) =>
+        mapIntervalRow(row as Record<string, unknown>)
+      );
+      const routes = enrichRoutesWithStats(
+        rawRoutes,
+        intervals,
+        lastCheckedByRouteId,
+        alertSubCountByRouteId,
+        true
+      );
+
+      return NextResponse.json(
+        {
+          source: "neon",
+          view: "summary",
+          routes,
+        },
+        {
+          headers: {
+            "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60",
+          },
+        }
+      );
+    }
+
+    // Single-route detail mode: fetches full interval history ONLY for the requested slug
+    if (slugFilter) {
+      const [routeRows, subCountRows] = await Promise.all([
+        sql`
+          SELECT *
+          FROM tracked_routes
+          ORDER BY created_at DESC
+        `,
+        sql`
+          SELECT route_id, COUNT(*)::int AS count
+          FROM route_alert_subscriptions
+          WHERE is_active = TRUE
+          GROUP BY route_id
+        `,
+      ]);
+
+      const matchedRow = routeRows.find((row) => {
+        const mapped = mapRouteRow(row as Record<string, unknown>);
+        return mapped.slug.toLowerCase() === slugFilter;
+      });
+
+      if (!matchedRow) {
+        return NextResponse.json(
+          { source: "neon", routes: [], intervals: [] },
+          { headers: { "Cache-Control": "no-store" } }
+        );
+      }
+
+      const matchedRoute = mapRouteRow(matchedRow as Record<string, unknown>);
+      const rec = matchedRow as Record<string, unknown>;
+      const lastCheckedByRouteId = new Map<string, string | null>([
+        [matchedRoute.routeId, toIsoOrNull(rec.last_checked_at)],
+      ]);
+      const alertSubCountByRouteId = new Map<string, number>();
+      for (const row of subCountRows) {
+        const r = row as Record<string, unknown>;
+        alertSubCountByRouteId.set(
+          String(r.route_id ?? ""),
+          Number(r.count ?? 0)
+        );
+      }
+
+      const intervalRows = await sql`
+        SELECT *
+        FROM price_intervals
+        WHERE route_id = ${matchedRoute.routeId}
+        ORDER BY valid_from ASC
+      `;
+
+      const intervals = intervalRows.map((row) =>
+        mapIntervalRow(row as Record<string, unknown>)
+      );
+      const routes = enrichRoutesWithStats(
+        [matchedRoute],
+        intervals,
+        lastCheckedByRouteId,
+        alertSubCountByRouteId,
+        false
+      );
+
+      return NextResponse.json(
+        {
+          source: "neon",
+          routes,
+          intervals,
+        },
+        { headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    // Default full mode (100% backward-compatible)
     const [routeRows, intervalRows, pollRows, subCountRows] = await Promise.all([
       sql`
         SELECT *

@@ -178,13 +178,6 @@ export function RouteArcNetwork() {
                 <stop offset="50%" stopColor="#F3E1BF" stopOpacity="0.85" />
                 <stop offset="100%" stopColor="#D4AE6A" stopOpacity="0.28" />
               </linearGradient>
-              <filter id="softGlow" x="-40%" y="-40%" width="180%" height="180%">
-                <feGaussianBlur stdDeviation="2.5" result="blur" />
-                <feMerge>
-                  <feMergeNode in="blur" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
             </defs>
 
             {/* Subtle latitude/longitude graticule */}
@@ -231,12 +224,14 @@ export function RouteArcNetwork() {
                   />
                   {/* Invisible wider hit target */}
                   <path d={mr.d} fill="none" stroke="transparent" strokeWidth="14" />
-                  {/* Gliding comet dot */}
-                  <circle r={isSelected ? 3.5 : 2.6} fill="#FFF2D6" filter="url(#softGlow)">
+                  {/* Lightweight gliding comet dot (halo + core, zero feGaussianBlur) */}
+                  <g>
+                    <circle r={isSelected ? 7.5 : 5.5} fill="#F3E1BF" fillOpacity={isSelected ? 0.24 : 0.16} />
+                    <circle r={isSelected ? 3.2 : 2.3} fill="#FFF2D6" />
                     <animateMotion dur={mr.dur} repeatCount="indefinite">
                       <mpath href={`#${mr.pathId}`} />
                     </animateMotion>
-                  </circle>
+                  </g>
                 </g>
               );
             })}

@@ -119,24 +119,41 @@ function TrendChip({ pct }: { pct: number }) {
   return <span className="text-[11px] font-medium text-[#74685C]">Steady</span>;
 }
 
-function GoldStepPreview({ intervals }: { intervals: PriceInterval[] }) {
-  const series = useMemo(() => {
-    const sorted = [...intervals].sort(
-      (a, b) =>
-        new Date(a.validFrom).getTime() - new Date(b.validFrom).getTime()
-    );
-    const byMin = new Map<number, PriceInterval>();
-    for (const iv of sorted) {
-      const k = Math.floor(new Date(iv.validFrom).getTime() / 60000);
-      const prev = byMin.get(k);
-      if (!prev || iv.priceInr < prev.priceInr) byMin.set(k, iv);
+function GoldStepPreview({
+  intervals,
+  sparklinePoints,
+  sparklineDaysToDepart,
+}: {
+  intervals: PriceInterval[];
+  sparklinePoints?: number[];
+  sparklineDaysToDepart?: number[];
+}) {
+  const series = useMemo<Array<{ priceInr: number; daysToDepart: number }>>(() => {
+    if (intervals.length >= 2) {
+      const sorted = [...intervals].sort(
+        (a, b) =>
+          new Date(a.validFrom).getTime() - new Date(b.validFrom).getTime()
+      );
+      const byMin = new Map<number, PriceInterval>();
+      for (const iv of sorted) {
+        const k = Math.floor(new Date(iv.validFrom).getTime() / 60000);
+        const prev = byMin.get(k);
+        if (!prev || iv.priceInr < prev.priceInr) byMin.set(k, iv);
+      }
+      const list = Array.from(byMin.values()).sort(
+        (a, b) =>
+          new Date(a.validFrom).getTime() - new Date(b.validFrom).getTime()
+      );
+      return list.length > 0 ? list : sorted;
     }
-    const list = Array.from(byMin.values()).sort(
-      (a, b) =>
-        new Date(a.validFrom).getTime() - new Date(b.validFrom).getTime()
-    );
-    return list.length > 0 ? list : sorted;
-  }, [intervals]);
+    if (sparklinePoints && sparklinePoints.length > 0) {
+      return sparklinePoints.map((priceInr, idx) => ({
+        priceInr,
+        daysToDepart: sparklineDaysToDepart?.[idx] ?? 0,
+      }));
+    }
+    return intervals;
+  }, [intervals, sparklinePoints, sparklineDaysToDepart]);
 
   const width = 460;
   const height = 148;
@@ -276,19 +293,27 @@ function GoldStepPreview({ intervals }: { intervals: PriceInterval[] }) {
 
 function MicroSparkline({
   intervals,
+  sparklinePoints,
   color,
 }: {
   intervals: PriceInterval[];
+  sparklinePoints?: number[];
   color: string;
 }) {
   const prices = useMemo(() => {
-    const sorted = [...intervals].sort(
-      (a, b) =>
-        new Date(a.validFrom).getTime() - new Date(b.validFrom).getTime()
-    );
-    const slice = sorted.slice(-18).map((s) => s.priceInr);
-    return slice.length >= 2 ? slice : [50, 50];
-  }, [intervals]);
+    if (intervals.length >= 2) {
+      const sorted = [...intervals].sort(
+        (a, b) =>
+          new Date(a.validFrom).getTime() - new Date(b.validFrom).getTime()
+      );
+      const slice = sorted.slice(-18).map((s) => s.priceInr);
+      return slice.length >= 2 ? slice : [50, 50];
+    }
+    if (sparklinePoints && sparklinePoints.length >= 2) {
+      return sparklinePoints.slice(-18);
+    }
+    return [50, 50];
+  }, [intervals, sparklinePoints]);
 
   const w = 78;
   const h = 28;
@@ -470,7 +495,7 @@ export default function HomePage() {
               <span>FIRST CLASS FARE INTELLIGENCE</span>
             </div>
 
-            <h1 className="anim-rise anim-delay-1 font-editorial text-5xl sm:text-6xl font-semibold leading-[1.04] text-[#F6F1E9]">
+            <h1 className="anim-rise-hero font-editorial text-5xl sm:text-6xl font-semibold leading-[1.04] text-[#F6F1E9]">
               Fly Smarter.
               <br />
               Pay Less.
@@ -489,7 +514,7 @@ export default function HomePage() {
                   destination: quickDest.trim().toUpperCase() || undefined,
                 });
               }}
-              className="anim-rise anim-delay-3 rounded-full bg-[#18130F]/90 border border-[#E8D6B3]/15 p-1.5 backdrop-blur-xl shadow-2xl flex items-center gap-1.5 max-w-lg"
+              className="anim-rise anim-delay-3 rounded-full bg-[#18130F]/92 border border-[#E8D6B3]/15 p-1.5 backdrop-blur-md shadow-2xl flex items-center gap-1.5 max-w-lg"
             >
               <div className="flex items-center gap-1.5 pl-3 pr-1 flex-1 min-w-0">
                 <input
@@ -605,6 +630,8 @@ export default function HomePage() {
                     <GoldStepPreview
                       key={featuredRoute.routeId}
                       intervals={featuredIntervals}
+                      sparklinePoints={featuredRoute.sparklinePoints}
+                      sparklineDaysToDepart={featuredRoute.sparklineDaysToDepart}
                     />
                   </div>
 
@@ -664,7 +691,11 @@ export default function HomePage() {
                       </div>
                     </div>
 
-                    <MicroSparkline intervals={ivs} color={sparkColor} />
+                    <MicroSparkline
+                      intervals={ivs}
+                      sparklinePoints={route.sparklinePoints}
+                      color={sparkColor}
+                    />
 
                     <div className="text-right shrink-0">
                       <div className="text-sm font-semibold tabular-nums text-[#F6F1E9]">
@@ -1032,9 +1063,12 @@ export default function HomePage() {
           className="scroll-mt-24 relative glass-panel rounded-2xl p-5 sm:p-6 overflow-hidden space-y-4"
         >
           <img
-            src="/images/night-city-lights.png"
+            src="/images/night-city-lights.jpg"
             alt=""
             aria-hidden="true"
+            loading="lazy"
+            decoding="async"
+            fetchPriority="low"
             onError={(e) => {
               e.currentTarget.style.display = "none";
             }}
@@ -1201,9 +1235,12 @@ export default function HomePage() {
       <RevealOnScroll>
         <section className="relative rounded-3xl border border-[#E8D6B3]/16 overflow-hidden px-6 sm:px-10 py-14 sm:py-16 text-center">
           <img
-            src="/images/wing-horizon.png"
+            src="/images/wing-horizon.jpg"
             alt=""
             aria-hidden="true"
+            loading="lazy"
+            decoding="async"
+            fetchPriority="low"
             onError={(e) => {
               e.currentTarget.style.display = "none";
             }}

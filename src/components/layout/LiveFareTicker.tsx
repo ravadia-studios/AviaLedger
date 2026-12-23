@@ -32,7 +32,7 @@ export function LiveFareTicker() {
   const track = [...items, ...items];
 
   return (
-    <div className="relative z-30 h-8 w-full overflow-hidden border-b border-[#E8D6B3]/[0.07] bg-[#120D0A]/85 backdrop-blur-md">
+    <div className="anim-ticker-wrap relative z-30 h-8 w-full overflow-hidden border-b border-[#E8D6B3]/[0.07] bg-[#120D0A]/95">
       <div className="pointer-events-none absolute inset-y-0 left-0 w-12 bg-gradient-to-r from-[#0D0A08] to-transparent z-10" />
       <div className="pointer-events-none absolute inset-y-0 right-0 w-12 bg-gradient-to-l from-[#0D0A08] to-transparent z-10" />
 

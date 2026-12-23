@@ -178,7 +178,7 @@ export function CommandPalette({
         onClick={onClose}
         aria-hidden="true"
       />
-      <div className="relative w-full max-w-lg rounded-2xl border border-[#E8D6B3]/20 bg-[#15100C]/95 backdrop-blur-2xl shadow-[0_24px_64px_rgba(0,0,0,0.8)] overflow-hidden">
+      <div className="relative w-full max-w-lg rounded-2xl border border-[#E8D6B3]/20 bg-[#15100C]/95 backdrop-blur-md shadow-[0_24px_64px_rgba(0,0,0,0.8)] overflow-hidden">
         <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[#E8D6B3]/[0.10]">
           <Search className="h-4 w-4 text-[#E6C999] shrink-0" />
           <input

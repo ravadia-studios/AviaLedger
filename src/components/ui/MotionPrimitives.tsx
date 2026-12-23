@@ -15,7 +15,7 @@ function usePrefersReducedMotion(): boolean {
 }
 
 /**
- * Scroll-triggered fade-up reveal (runs once via IntersectionObserver).
+ * Scroll-triggered compositor-only fade-up reveal (runs once via IntersectionObserver).
  */
 export function RevealOnScroll({
   children,
@@ -45,7 +45,7 @@ export function RevealOnScroll({
           observer.disconnect();
         }
       },
-      { threshold: 0.12, rootMargin: "0px 0px -32px 0px" }
+      { threshold: 0.08, rootMargin: "0px 0px -24px 0px" }
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -58,13 +58,14 @@ export function RevealOnScroll({
         reduced
           ? undefined
           : {
-              transitionProperty: "opacity, transform, filter",
-              transitionDuration: "680ms",
+              transitionProperty: "opacity, transform",
+              transitionDuration: "380ms",
               transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
               transitionDelay: `${delayMs}ms`,
               opacity: visible ? 1 : 0,
-              transform: visible ? "translateY(0)" : "translateY(18px)",
-              filter: visible ? "blur(0)" : "blur(4px)",
+              transform: visible
+                ? "translate3d(0, 0, 0)"
+                : "translate3d(0, 14px, 0)",
             }
       }
       className={className}
@@ -75,7 +76,8 @@ export function RevealOnScroll({
 }
 
 /**
- * Restrained 3D pointer tilt (max 4deg) with cursor-following champagne glare.
+ * Restrained 3D pointer tilt (max ~3.25deg) updated directly via DOM ref + rAF.
+ * Zero React re-renders on pointermove.
  */
 export function TiltGlassCard({
   children,
@@ -85,37 +87,54 @@ export function TiltGlassCard({
   className?: string;
 }) {
   const cardRef = useRef<HTMLDivElement | null>(null);
+  const glareRef = useRef<HTMLDivElement | null>(null);
+  const rafRef = useRef<number | null>(null);
   const reduced = usePrefersReducedMotion();
-  const [style, setStyle] = useState<React.CSSProperties>({});
-  const [glare, setGlare] = useState<{ x: number; y: number; active: boolean }>({
-    x: 50,
-    y: 50,
-    active: false,
-  });
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
 
   const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (reduced) return;
     if (window.matchMedia("(pointer: coarse)").matches) return;
     const el = cardRef.current;
     if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const px = (e.clientX - rect.left) / rect.width;
-    const py = (e.clientY - rect.top) / rect.height;
-    const rotateY = (px - 0.5) * 6.5; // max ~3.25deg
-    const rotateX = (0.5 - py) * 6.5;
-    setStyle({
-      transform: `perspective(1000px) rotateX(${rotateX.toFixed(2)}deg) rotateY(${rotateY.toFixed(2)}deg)`,
-      transition: "transform 120ms ease-out",
+    const clientX = e.clientX;
+    const clientY = e.clientY;
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      const rect = el.getBoundingClientRect();
+      const px = (clientX - rect.left) / Math.max(1, rect.width);
+      const py = (clientY - rect.top) / Math.max(1, rect.height);
+      const rotateY = (px - 0.5) * 6.5;
+      const rotateX = (0.5 - py) * 6.5;
+      el.style.transition = "transform 110ms ease-out";
+      el.style.transform = `perspective(1000px) rotateX(${rotateX.toFixed(2)}deg) rotateY(${rotateY.toFixed(2)}deg)`;
+      const glare = glareRef.current;
+      if (glare) {
+        glare.style.opacity = "1";
+        glare.style.background = `radial-gradient(360px circle at ${(px * 100).toFixed(1)}% ${(py * 100).toFixed(1)}%, rgba(230,201,153,0.12), transparent 55%)`;
+      }
+      rafRef.current = null;
     });
-    setGlare({ x: px * 100, y: py * 100, active: true });
   };
 
   const handleLeave = () => {
-    setStyle({
-      transform: "perspective(1000px) rotateX(0deg) rotateY(0deg)",
-      transition: "transform 480ms cubic-bezier(0.22, 1, 0.36, 1)",
-    });
-    setGlare((g) => ({ ...g, active: false }));
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    const el = cardRef.current;
+    if (el) {
+      el.style.transition = "transform 380ms cubic-bezier(0.22, 1, 0.36, 1)";
+      el.style.transform = "perspective(1000px) rotateX(0deg) rotateY(0deg)";
+    }
+    if (glareRef.current) {
+      glareRef.current.style.opacity = "0";
+    }
   };
 
   return (
@@ -123,16 +142,13 @@ export function TiltGlassCard({
       ref={cardRef}
       onMouseMove={handleMove}
       onMouseLeave={handleLeave}
-      style={style}
       className={`relative overflow-hidden ${className}`}
     >
       <div
+        ref={glareRef}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 transition-opacity duration-300"
-        style={{
-          opacity: glare.active ? 1 : 0,
-          background: `radial-gradient(380px circle at ${glare.x}% ${glare.y}%, rgba(230,201,153,0.12), transparent 55%)`,
-        }}
+        className="pointer-events-none absolute inset-0 transition-opacity duration-200"
+        style={{ opacity: 0 }}
       />
       <div className="relative z-10">{children}</div>
     </div>
@@ -140,7 +156,8 @@ export function TiltGlassCard({
 }
 
 /**
- * Smoked-espresso card with subtle cursor-following champagne radial spotlight.
+ * Smoked-espresso card with cursor-following champagne radial spotlight via DOM ref + rAF.
+ * Zero React re-renders on pointermove.
  */
 export function SpotlightCard({
   children,
@@ -152,38 +169,57 @@ export function SpotlightCard({
   onClick?: () => void;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
-  const [pos, setPos] = useState<{ x: number; y: number; active: boolean }>({
-    x: 50,
-    y: 50,
-    active: false,
-  });
+  const spotRef = useRef<HTMLDivElement | null>(null);
+  const rafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, []);
 
   const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const el = ref.current;
     if (!el) return;
-    const rect = el.getBoundingClientRect();
-    setPos({
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-      active: true,
+    const clientX = e.clientX;
+    const clientY = e.clientY;
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      const rect = el.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+      const spot = spotRef.current;
+      if (spot) {
+        spot.style.opacity = "1";
+        spot.style.background = `radial-gradient(240px circle at ${x.toFixed(0)}px ${y.toFixed(0)}px, rgba(230,201,153,0.11), transparent 65%)`;
+      }
+      rafRef.current = null;
     });
+  };
+
+  const handleLeave = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (spotRef.current) {
+      spotRef.current.style.opacity = "0";
+    }
   };
 
   return (
     <div
       ref={ref}
       onMouseMove={handleMove}
-      onMouseLeave={() => setPos((p) => ({ ...p, active: false }))}
+      onMouseLeave={handleLeave}
       onClick={onClick}
       className={`relative overflow-hidden ${className}`}
     >
       <div
+        ref={spotRef}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 transition-opacity duration-300"
-        style={{
-          opacity: pos.active ? 1 : 0,
-          background: `radial-gradient(260px circle at ${pos.x}px ${pos.y}px, rgba(230,201,153,0.11), transparent 65%)`,
-        }}
+        className="pointer-events-none absolute inset-0 transition-opacity duration-200"
+        style={{ opacity: 0 }}
       />
       <div className="relative z-10 h-full">{children}</div>
     </div>
@@ -191,7 +227,7 @@ export function SpotlightCard({
 }
 
 /**
- * 650ms ease-out count-up animation formatted in INR (tabular-nums).
+ * Snappy 380ms ease-out count-up animation formatted in INR (tabular-nums).
  */
 export function AnimatedCurrency({
   value,
@@ -210,9 +246,9 @@ export function AnimatedCurrency({
       prevRef.current = value;
       return;
     }
-    const startVal = prevRef.current || Math.max(0, value * 0.65);
+    const startVal = prevRef.current || Math.max(0, value * 0.72);
     const startTs = performance.now();
-    const duration = 650;
+    const duration = 380;
     let rafId = 0;
 
     const tick = (now: number) => {
@@ -239,7 +275,7 @@ export function AnimatedCurrency({
 }
 
 /**
- * Smooth integer count-up animation for telemetry stats.
+ * Snappy 380ms integer count-up animation for telemetry stats.
  */
 export function AnimatedCounter({
   value,
@@ -257,7 +293,7 @@ export function AnimatedCounter({
       return;
     }
     const startTs = performance.now();
-    const duration = 600;
+    const duration = 380;
     let rafId = 0;
 
     const tick = (now: number) => {
@@ -276,26 +312,38 @@ export function AnimatedCounter({
 
 /**
  * Thin 1.5px brushed champagne-gold scroll progress bar pinned under TopNavbar.
+ * Pure DOM ref + rAF + transform: scaleX(...) — ZERO React re-renders on scroll.
  */
 export function ScrollProgressBar() {
-  const [pct, setPct] = useState(0);
+  const barRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const update = () => {
-      const max =
-        document.documentElement.scrollHeight - window.innerHeight;
-      if (max <= 0) {
-        setPct(0);
-        return;
+    let rafId: number | null = null;
+
+    const applyProgress = () => {
+      const el = barRef.current;
+      if (el) {
+        const max =
+          document.documentElement.scrollHeight - window.innerHeight;
+        const ratio = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 0;
+        el.style.transform = `scaleX(${ratio.toFixed(4)})`;
       }
-      setPct(Math.min(100, Math.max(0, (window.scrollY / max) * 100)));
+      rafId = null;
     };
-    update();
-    window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
+
+    const schedule = () => {
+      if (rafId === null) {
+        rafId = requestAnimationFrame(applyProgress);
+      }
+    };
+
+    applyProgress();
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule, { passive: true });
     return () => {
-      window.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      if (rafId !== null) cancelAnimationFrame(rafId);
     };
   }, []);
 
@@ -305,11 +353,13 @@ export function ScrollProgressBar() {
       className="fixed top-16 left-0 right-0 z-40 h-[1.5px] pointer-events-none bg-transparent"
     >
       <div
-        className="h-full transition-[width] duration-100 ease-out"
+        ref={barRef}
+        className="h-full w-full origin-left"
         style={{
-          width: `${pct}%`,
+          transform: "scaleX(0)",
           background: "linear-gradient(90deg, #D4AE6A 0%, #F3E1BF 100%)",
-          boxShadow: "0 0 8px rgba(230,201,153,0.5)",
+          boxShadow: "0 0 6px rgba(230,201,153,0.45)",
+          willChange: "transform",
         }}
       />
     </div>

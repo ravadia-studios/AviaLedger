@@ -1,12 +1,25 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, ArrowRight, Check, Copy, ExternalLink } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
-import { PriceStepChart } from "@/components/charts/PriceStepChart";
 import { RouteAlertSubscribeCard } from "@/components/routes/RouteAlertSubscribeCard";
+
+const PriceStepChart = dynamic(
+  () =>
+    import("@/components/charts/PriceStepChart").then((m) => m.PriceStepChart),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="w-full h-[360px] rounded-xl border border-[#E8D6B3]/[0.08] bg-[#120D0A]/70 flex items-center justify-center text-xs text-[#74685C]">
+        Loading price history chart…
+      </div>
+    ),
+  }
+);
 import {
   AnimatedCurrency,
   RevealOnScroll,
@@ -44,8 +57,15 @@ export default function RouteDetailPage() {
     getRouteBySlug,
     intervalsByRouteId,
     metricsByRouteId,
+    loadRouteDetail,
     referenceNowIso,
   } = useRoutes();
+
+  useEffect(() => {
+    if (slug) {
+      void loadRouteDetail(slug);
+    }
+  }, [slug, loadRouteDetail]);
 
   const [showAllRows, setShowAllRows] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -183,9 +203,12 @@ export default function RouteDetailPage() {
       {/* Crisp Editorial Header with Subtle Wing Horizon Backdrop */}
       <header className="relative rounded-3xl overflow-hidden border border-[#E8D6B3]/[0.10] p-6 sm:p-7 space-y-3">
         <img
-          src="/images/wing-horizon.png"
+          src="/images/wing-horizon.jpg"
           alt=""
           aria-hidden="true"
+          loading="lazy"
+          decoding="async"
+          fetchPriority="low"
           onError={(e) => {
             e.currentTarget.style.display = "none";
           }}

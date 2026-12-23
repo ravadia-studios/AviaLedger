@@ -64,6 +64,16 @@ export interface TrackedRoute {
   latestSourceLayer?: string | null;
   lastCheckedAt?: string | null;
   alertSubscriberCount?: number;
+  // Optional slim summary fields populated by GET /api/routes?view=summary
+  currentPriceInr?: number | null;
+  currentBestAirlineCode?: string | null;
+  currentBestAirlineName?: string | null;
+  currentBestFlightNumbers?: string | null;
+  currentBestStops?: number | null;
+  pctVsTypical?: number | null;
+  sparklinePoints?: number[];
+  sparklineDaysToDepart?: number[];
+  intervalCount?: number;
 }
 
 /**

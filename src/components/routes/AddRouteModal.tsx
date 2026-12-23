@@ -101,7 +101,7 @@ export function AddRouteModal() {
         aria-hidden="true"
       />
 
-      <div className="relative w-full max-w-md rounded-2xl border border-[#E8D6B3]/20 bg-[#15100C]/95 backdrop-blur-2xl shadow-[0_24px_64px_rgba(0,0,0,0.75)] overflow-hidden">
+      <div className="relative w-full max-w-md rounded-2xl border border-[#E8D6B3]/20 bg-[#15100C]/95 backdrop-blur-md shadow-[0_24px_64px_rgba(0,0,0,0.75)] overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#E8D6B3]/[0.10]">
           <div className="flex items-center gap-2.5">

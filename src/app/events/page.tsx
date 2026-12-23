@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, ChevronRight } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
@@ -43,8 +43,12 @@ function EventTypeBadge({ type }: { type: Exclude<AnomalyType, "NORMAL"> }) {
 }
 
 export default function PriceDropsPage() {
-  const { allAnomalies } = useRoutes();
+  const { allAnomalies, loadFullData } = useRoutes();
   const [filter, setFilter] = useState<EventFilter>("DROPS");
+
+  useEffect(() => {
+    void loadFullData();
+  }, [loadFullData]);
 
   const dedupedAnomalies = useMemo<AnomalyEvent[]>(() => {
     const seen = new Set<string>();
@@ -84,9 +88,12 @@ export default function PriceDropsPage() {
     <div className="space-y-7">
       <header className="relative rounded-3xl overflow-hidden border border-[#E8D6B3]/[0.10] p-6 sm:p-7 space-y-2">
         <img
-          src="/images/night-city-lights.png"
+          src="/images/night-city-lights.jpg"
           alt=""
           aria-hidden="true"
+          loading="lazy"
+          decoding="async"
+          fetchPriority="low"
           onError={(e) => {
             e.currentTarget.style.display = "none";
           }}

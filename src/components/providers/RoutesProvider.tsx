@@ -6,6 +6,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -27,8 +28,11 @@ import type {
 
 export type DataSourceMode = "neon" | "mock";
 
+const SUMMARY_TTL_MS = 60_000;
+
 interface RoutesApiGetResponse {
   source?: DataSourceMode;
+  view?: string;
   routes?: TrackedRoute[];
   intervals?: PriceInterval[];
   pollRuns?: PollRun[];
@@ -55,6 +59,12 @@ interface RoutesContextValue {
   pollRuns: PollRun[];
   dataSource: DataSourceMode;
   isHydrating: boolean;
+  isLoadingFull: boolean;
+  hasFullIntervals: boolean;
+  loadedDetailSlugs: Set<string>;
+  refreshSummary: (force?: boolean) => Promise<void>;
+  loadFullData: (force?: boolean) => Promise<void>;
+  loadRouteDetail: (slug: string, force?: boolean) => Promise<void>;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   isAddModalOpen: boolean;
@@ -69,17 +79,101 @@ interface RoutesContextValue {
 
 const RoutesContext = createContext<RoutesContextValue | null>(null);
 
+function buildSummaryMetrics(route: TrackedRoute): RouteDerivedMetrics {
+  const currentPriceInr =
+    typeof route.currentPriceInr === "number"
+      ? route.currentPriceInr
+      : route.slot5TypicalInr;
+  const pctVsTypical =
+    typeof route.pctVsTypical === "number"
+      ? route.pctVsTypical
+      : route.slot5TypicalInr > 0
+        ? Math.round(
+            ((currentPriceInr - route.slot5TypicalInr) /
+              route.slot5TypicalInr) *
+              1000
+          ) / 10
+        : 0;
+
+  const syntheticBest: PriceInterval | null =
+    route.currentBestAirlineCode || route.currentBestAirlineName
+      ? {
+          intervalId: `${route.routeId}-summary`,
+          routeId: route.routeId,
+          itineraryRank: 1,
+          airlineCode: route.currentBestAirlineCode ?? "6E",
+          airlineName:
+            route.currentBestAirlineName ??
+            route.currentBestAirlineCode ??
+            "—",
+          flightNumbers: route.currentBestFlightNumbers ?? "",
+          stops: route.currentBestStops ?? 0,
+          durationMin: 0,
+          priceInr: currentPriceInr,
+          sourceLayer: route.latestSourceLayer ?? "SLOT5_BACKFILL",
+          isVerified: true,
+          validFrom: route.lastCheckedAt ?? route.createdAt,
+          validTo: null,
+          daysToDepart: 0,
+        }
+      : null;
+
+  const lowPrice = route.historicalLowInr ?? currentPriceInr;
+  const maxSavingsInr = Math.max(0, route.slot5TypicalInr - lowPrice);
+  const maxSavingsPct =
+    route.slot5TypicalInr > 0
+      ? Math.round((maxSavingsInr / route.slot5TypicalInr) * 1000) / 10
+      : 0;
+
+  return {
+    routeId: route.routeId,
+    currentBestInterval: syntheticBest,
+    currentPriceInr,
+    pctVsTypical,
+    lowestWindow:
+      route.historicalLowInr !== null && route.historicalLowInr !== undefined
+        ? {
+            priceInr: route.historicalLowInr,
+            startedAt: route.historicalLowAt ?? route.createdAt,
+            endedAt: null,
+            durationOpenMin: 0,
+            airlineCode: route.currentBestAirlineCode ?? "6E",
+            flightNumbers: route.currentBestFlightNumbers ?? "",
+          }
+        : null,
+    maxSavingsInr,
+    maxSavingsPct,
+    activeSignal: "NORMAL",
+    latestZScore: 0,
+    latestRollingMedianInr: route.slot5TypicalInr,
+    sparkline: route.sparklinePoints ?? [],
+    anomalies: [],
+    intervalCount: route.intervalCount ?? 0,
+  };
+}
+
 export function RoutesProvider({ children }: { children: React.ReactNode }) {
   const [routes, setRoutes] = useState<TrackedRoute[]>(SEEDED_ROUTES);
   const [intervals, setIntervals] = useState<PriceInterval[]>(SEEDED_INTERVALS);
   const [pollRuns, setPollRuns] = useState<PollRun[]>(SEEDED_POLL_RUNS);
   const [dataSource, setDataSource] = useState<DataSourceMode>("mock");
   const [isHydrating, setIsHydrating] = useState<boolean>(true);
+  const [isLoadingFull, setIsLoadingFull] = useState<boolean>(false);
+  const [hasFullIntervals, setHasFullIntervals] = useState<boolean>(false);
+  const [loadedDetailSlugs, setLoadedDetailSlugs] = useState<Set<string>>(
+    () => new Set()
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [addModalPrefill, setAddModalPrefill] = useState<AddModalPrefill | null>(
     null
   );
+
+  const lastSummaryFetchRef = useRef<number>(0);
+  const summaryInFlightRef = useRef<Promise<void> | null>(null);
+  const fullInFlightRef = useRef<Promise<void> | null>(null);
+  const detailInFlightRef = useRef<Map<string, Promise<void>>>(new Map());
+  const loadedDetailSlugsRef = useRef<Set<string>>(new Set());
 
   const openAddModal = useCallback((prefill?: AddModalPrefill) => {
     setAddModalPrefill(prefill ?? null);
@@ -90,43 +184,173 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
     setAddModalPrefill(null);
   }, []);
 
-  useEffect(() => {
-    let active = true;
+  const refreshSummary = useCallback(async (force = false) => {
+    const now = Date.now();
+    if (
+      !force &&
+      lastSummaryFetchRef.current > 0 &&
+      now - lastSummaryFetchRef.current < SUMMARY_TTL_MS
+    ) {
+      return;
+    }
+    if (summaryInFlightRef.current) {
+      return summaryInFlightRef.current;
+    }
 
-    async function hydrateFromApi() {
+    const promise = (async () => {
       try {
-        const res = await fetch("/api/routes", { cache: "no-store" });
+        const res = await fetch("/api/routes?view=summary", {
+          cache: force ? "no-store" : "default",
+        });
         if (!res.ok) return;
         const data = (await res.json()) as RoutesApiGetResponse;
-        if (!active) return;
 
         if (Array.isArray(data.routes) && data.routes.length > 0) {
-          setRoutes(data.routes);
-        }
-        if (Array.isArray(data.intervals)) {
-          setIntervals(data.intervals);
-        }
-        if (Array.isArray(data.pollRuns)) {
-          setPollRuns(data.pollRuns);
+          setRoutes((prev) => {
+            // Preserve dailyHistory if already hydrated for a route via detail/full fetch
+            const prevById = new Map(prev.map((r) => [r.routeId, r]));
+            return data.routes!.map((incoming) => {
+              const existing = prevById.get(incoming.routeId);
+              if (
+                existing &&
+                existing.dailyHistory.length > 0 &&
+                incoming.dailyHistory.length === 0
+              ) {
+                return { ...incoming, dailyHistory: existing.dailyHistory };
+              }
+              return incoming;
+            });
+          });
         }
         if (data.source === "neon" || data.source === "mock") {
           setDataSource(data.source);
         }
+        lastSummaryFetchRef.current = Date.now();
       } catch {
-        // Keep seeded fallback state on transient network errors
+        // Keep current fallback state on transient network errors
       } finally {
-        if (active) {
-          setIsHydrating(false);
-        }
+        setIsHydrating(false);
+        summaryInFlightRef.current = null;
       }
-    }
+    })();
 
-    void hydrateFromApi();
-
-    return () => {
-      active = false;
-    };
+    summaryInFlightRef.current = promise;
+    return promise;
   }, []);
+
+  const loadFullData = useCallback(
+    async (force = false) => {
+      if (!force && hasFullIntervals) return;
+      if (fullInFlightRef.current) return fullInFlightRef.current;
+
+      setIsLoadingFull(true);
+      const promise = (async () => {
+        try {
+          const res = await fetch("/api/routes", { cache: "no-store" });
+          if (!res.ok) return;
+          const data = (await res.json()) as RoutesApiGetResponse;
+          if (Array.isArray(data.routes) && data.routes.length > 0) {
+            setRoutes(data.routes);
+          }
+          if (Array.isArray(data.intervals)) {
+            setIntervals(data.intervals);
+            setHasFullIntervals(true);
+          }
+          if (Array.isArray(data.pollRuns)) {
+            setPollRuns(data.pollRuns);
+          }
+          if (data.source === "neon" || data.source === "mock") {
+            setDataSource(data.source);
+          }
+          lastSummaryFetchRef.current = Date.now();
+        } catch {
+          // Keep current state on transient network error
+        } finally {
+          setIsLoadingFull(false);
+          fullInFlightRef.current = null;
+        }
+      })();
+
+      fullInFlightRef.current = promise;
+      return promise;
+    },
+    [hasFullIntervals]
+  );
+
+  const loadRouteDetail = useCallback(
+    async (slug: string, force = false) => {
+      const normalized = slug.trim().toLowerCase();
+      if (!normalized) return;
+      if (
+        !force &&
+        (hasFullIntervals || loadedDetailSlugsRef.current.has(normalized))
+      ) {
+        return;
+      }
+      const inflight = detailInFlightRef.current.get(normalized);
+      if (inflight) return inflight;
+
+      const promise = (async () => {
+        try {
+          const res = await fetch(
+            `/api/routes?slug=${encodeURIComponent(normalized)}`,
+            { cache: "no-store" }
+          );
+          if (!res.ok) return;
+          const data = (await res.json()) as RoutesApiGetResponse;
+          if (Array.isArray(data.routes) && data.routes.length > 0) {
+            const incomingRoute = data.routes[0];
+            setRoutes((prev) => {
+              const exists = prev.some(
+                (r) => r.routeId === incomingRoute.routeId
+              );
+              if (!exists) return [incomingRoute, ...prev];
+              return prev.map((r) =>
+                r.routeId === incomingRoute.routeId
+                  ? {
+                      ...r,
+                      ...incomingRoute,
+                      sparklinePoints:
+                        incomingRoute.sparklinePoints ?? r.sparklinePoints,
+                      sparklineDaysToDepart:
+                        incomingRoute.sparklineDaysToDepart ??
+                        r.sparklineDaysToDepart,
+                    }
+                  : r
+              );
+            });
+
+            if (Array.isArray(data.intervals)) {
+              setIntervals((prev) => {
+                const kept = prev.filter(
+                  (iv) => iv.routeId !== incomingRoute.routeId
+                );
+                return [...kept, ...data.intervals!];
+              });
+            }
+            loadedDetailSlugsRef.current.add(normalized);
+            setLoadedDetailSlugs(new Set(loadedDetailSlugsRef.current));
+          }
+          if (data.source === "neon" || data.source === "mock") {
+            setDataSource(data.source);
+          }
+        } catch {
+          // Keep current state on transient error
+        } finally {
+          detailInFlightRef.current.delete(normalized);
+        }
+      })();
+
+      detailInFlightRef.current.set(normalized, promise);
+      return promise;
+    },
+    [hasFullIntervals]
+  );
+
+  // Single shared summary fetch once per session
+  useEffect(() => {
+    void refreshSummary(false);
+  }, [refreshSummary]);
 
   const addRoute = useCallback(
     async (input: AddRouteInput): Promise<TrackedRoute> => {
@@ -171,6 +395,8 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
               setDataSource(data.source);
             }
 
+            // Force uncached summary refresh so newly added route is immediately synced
+            void refreshSummary(true);
             return persistedRoute;
           }
         }
@@ -197,7 +423,7 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
       setPollRuns((prev) => [generated.pollRun, ...prev]);
       return generated.route;
     },
-    [routes]
+    [routes, refreshSummary]
   );
 
   const toggleWatching = useCallback((routeId: string) => {
@@ -234,13 +460,24 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
     const map = new Map<string, RouteDerivedMetrics>();
     for (const route of routes) {
       const routeIntervals = intervalsByRouteId.get(route.routeId) ?? [];
-      map.set(
-        route.routeId,
-        computeRouteMetrics(route, routeIntervals, REFERENCE_NOW_ISO)
-      );
+      const hasDetail =
+        hasFullIntervals ||
+        loadedDetailSlugs.has(route.slug.toLowerCase());
+      if (
+        !hasDetail &&
+        dataSource === "neon" &&
+        typeof route.currentPriceInr === "number"
+      ) {
+        map.set(route.routeId, buildSummaryMetrics(route));
+      } else {
+        map.set(
+          route.routeId,
+          computeRouteMetrics(route, routeIntervals, REFERENCE_NOW_ISO)
+        );
+      }
     }
     return map;
-  }, [routes, intervalsByRouteId]);
+  }, [routes, intervalsByRouteId, hasFullIntervals, loadedDetailSlugs, dataSource]);
 
   const allAnomalies = useMemo(() => {
     const combined: AnomalyEvent[] = [];
@@ -268,6 +505,12 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
       pollRuns,
       dataSource,
       isHydrating,
+      isLoadingFull,
+      hasFullIntervals,
+      loadedDetailSlugs,
+      refreshSummary,
+      loadFullData,
+      loadRouteDetail,
       searchQuery,
       setSearchQuery,
       isAddModalOpen,
@@ -287,6 +530,12 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
       pollRuns,
       dataSource,
       isHydrating,
+      isLoadingFull,
+      hasFullIntervals,
+      loadedDetailSlugs,
+      refreshSummary,
+      loadFullData,
+      loadRouteDetail,
       searchQuery,
       isAddModalOpen,
       addModalPrefill,
