@@ -1724,6 +1724,35 @@ def poll_single_route(
     next_poll = now_utc + timedelta(hours=next_hours)
     run_id = f"poll-gha-{uuid.uuid4().hex[:16]}"
 
+    prior_active_price: int | None = None
+    prior_min_price: int | None = None
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT MIN(price_inr) AS min_price
+            FROM price_intervals
+            WHERE route_id = %s
+            """,
+            (route_id,),
+        )
+        row_min = cur.fetchone()
+        if row_min and row_min.get("min_price") is not None:
+            prior_min_price = int(row_min["min_price"])
+        cur.execute(
+            """
+            SELECT price_inr
+            FROM price_intervals
+            WHERE route_id = %s
+              AND valid_to IS NULL
+            ORDER BY price_inr ASC, valid_from DESC
+            LIMIT 1
+            """,
+            (route_id,),
+        )
+        row_act = cur.fetchone()
+        if row_act and row_act.get("price_inr") is not None:
+            prior_active_price = int(row_act["price_inr"])
+
     with conn.transaction():
         with conn.cursor() as cur:
             for rank, item in enumerate(itineraries, start=1):
@@ -1832,6 +1861,424 @@ def poll_single_route(
         f"via={via} | source={source_layer} | "
         f"latency={latency_ms}ms | next=+{next_hours}h"
     )
+    maybe_dispatch_route_alert(
+        conn,
+        route,
+        origin,
+        destination,
+        depart_str,
+        cheapest,
+        prior_active_price,
+        prior_min_price,
+        source_layer,
+    )
+
+
+def ensure_alert_schema(conn: psycopg.Connection[dict[str, Any]]) -> None:
+    """Idempotently ensure target_price_inr and price_alert_logs exist in Neon."""
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                ALTER TABLE tracked_routes
+                ADD COLUMN IF NOT EXISTS target_price_inr INTEGER
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS price_alert_logs (
+                    id TEXT PRIMARY KEY,
+                    route_id TEXT REFERENCES tracked_routes(route_id) ON DELETE CASCADE,
+                    trigger_type TEXT NOT NULL,
+                    price_inr INTEGER,
+                    previous_price_inr INTEGER,
+                    target_price_inr INTEGER,
+                    channel TEXT NOT NULL DEFAULT 'brevo_email',
+                    recipient_email TEXT,
+                    status TEXT NOT NULL,
+                    provider_message_id TEXT,
+                    error_msg TEXT,
+                    sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_price_alert_logs_route_sent
+                ON price_alert_logs (route_id, sent_at DESC)
+                """
+            )
+
+
+def _format_ist_now() -> str:
+    """Format current UTC timestamp as IST readable string."""
+    ist_dt = datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)
+    return ist_dt.strftime("%d %b %Y, %I:%M %p IST")
+
+
+def _mask_email_for_log(email: str) -> str:
+    """Mask recipient email before printing to stdout logs."""
+    if not email or "@" not in email:
+        return "none"
+    local, domain = email.split("@", 1)
+    return f"{local[:1]}***@{domain}"
+
+
+def send_brevo_email(
+    subject: str,
+    html_content: str,
+    text_content: str,
+) -> tuple[bool, str | None, str | None]:
+    """Send transactional email via Brevo SMTP REST API using stdlib only."""
+    api_key = os.environ.get("BREVO_API_KEY", "").strip()
+    sender_email = os.environ.get("BREVO_SENDER_EMAIL", "").strip()
+    recipient_email = os.environ.get("ALERT_RECIPIENT_EMAIL", "").strip()
+    if not api_key or not sender_email or not recipient_email:
+        return (False, None, "missing_brevo_env")
+
+    def _scrub(msg: str) -> str:
+        if api_key and api_key in msg:
+            return msg.replace(api_key, "[REDACTED]")
+        return msg
+
+    payload = {
+        "sender": {"name": "AviaLedger Alerts", "email": sender_email},
+        "to": [{"email": recipient_email}],
+        "subject": subject,
+        "htmlContent": html_content,
+        "textContent": text_content,
+    }
+    req = urllib.request.Request(
+        "https://api.brevo.com/v3/smtp/email",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "api-key": api_key,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            status_code = getattr(resp, "status", 200)
+            body = resp.read().decode("utf-8", errors="replace")
+            if status_code not in (200, 201, 202):
+                return (False, None, _scrub(f"http_status:{status_code}"))
+            try:
+                parsed = json.loads(body) if body else {}
+            except json.JSONDecodeError:
+                parsed = {}
+            msg_id = str(parsed.get("messageId") or "").strip() or None
+            return (True, msg_id, None)
+    except urllib.error.HTTPError as exc:
+        return (False, None, _scrub(f"http_error:{exc.code}"))
+    except urllib.error.URLError as exc:
+        reason = type(exc.reason).__name__ if exc.reason else "URLError"
+        return (False, None, _scrub(f"url_error:{reason}"))
+    except Exception as exc:
+        return (False, None, _scrub(f"req_error:{type(exc).__name__}"))
+
+
+def build_alert_email(
+    origin: str,
+    destination: str,
+    depart_str: str,
+    trigger_type: str,
+    cheapest: ParsedItinerary,
+    previous_price: int | None,
+    target_price: int | None,
+    source_layer: str,
+) -> tuple[str, str, str]:
+    """Build dark-minimal HTML and plain-text fare alert email."""
+    slug = f"{origin.lower()}-{destination.lower()}-{depart_str}"
+    route_url = f"https://avialedger-zeta.vercel.app/route/{slug}"
+    stops_label = "Nonstop" if cheapest.stops == 0 else f"{cheapest.stops} stop(s)"
+    label_map = {
+        "target_hit": "Target Fare Hit",
+        "new_all_time_low": "New All-Time Low",
+        "price_drop": "Price Drop (10%+)",
+    }
+    trigger_label = label_map.get(trigger_type, trigger_type)
+    subject = f"AviaLedger {trigger_label}: {origin} -> {destination} INR {cheapest.price_inr:,}"
+    ist_str = _format_ist_now()
+
+    delta_line = ""
+    if previous_price and previous_price > cheapest.price_inr:
+        savings = previous_price - cheapest.price_inr
+        pct = (savings / previous_price) * 100.0
+        delta_line = f"-INR {savings:,} (-{pct:.1f}%) vs prior INR {previous_price:,}"
+    elif target_price:
+        delta_line = f"Target: INR {target_price:,}"
+
+    text_content = (
+        f"{trigger_label}\n"
+        f"Route: {origin} -> {destination} ({depart_str})\n"
+        f"Airline: {cheapest.airline_code} ({cheapest.flight_numbers}) | {stops_label}\n"
+        f"New Fare: INR {cheapest.price_inr:,}\n"
+        f"{delta_line}\n"
+        f"Source: {source_layer}\n"
+        f"Checked: {ist_str}\n"
+        f"View: {route_url}\n"
+    )
+    html_content = f"""
+    <div style="background:#0B0D12;color:#F4F4F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:24px;border-radius:12px;border:1px solid #27272A;max-width:520px;">
+      <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#38BDF8;font-weight:600;">{trigger_label}</div>
+      <h2 style="margin:6px 0 4px 0;font-size:22px;color:#FFFFFF;">{origin} &rarr; {destination}</h2>
+      <div style="font-size:12px;color:#A1A1AA;margin-bottom:16px;">Depart {depart_str} &middot; {cheapest.airline_code} ({cheapest.flight_numbers}) &middot; {stops_label}</div>
+      <div style="background:#12151D;border:1px solid #27272A;border-radius:10px;padding:14px 16px;margin-bottom:16px;">
+        <div style="font-size:11px;color:#A1A1AA;">Current Cheapest Fare</div>
+        <div style="font-size:28px;font-weight:700;color:#34D399;margin-top:2px;">&#8377;{cheapest.price_inr:,}</div>
+        <div style="font-size:12px;color:#D4D4D8;margin-top:6px;">{delta_line or f"Source: {source_layer}"}</div>
+      </div>
+      <div style="font-size:11px;color:#71717A;margin-bottom:16px;">Source: {source_layer} &middot; {ist_str}</div>
+      <a href="{route_url}" style="display:inline-block;background:#00B8EE;color:#05070A;text-decoration:none;font-weight:600;font-size:12px;padding:10px 16px;border-radius:8px;">Open Route Telemetry</a>
+    </div>
+    """.strip()
+    return (subject, html_content, text_content)
+
+
+def _record_alert_log(
+    conn: psycopg.Connection[dict[str, Any]],
+    route_id: str | None,
+    trigger_type: str,
+    price_inr: int | None,
+    previous_price_inr: int | None,
+    target_price_inr: int | None,
+    recipient_email: str | None,
+    status: str,
+    provider_message_id: str | None,
+    error_msg: str | None,
+) -> None:
+    log_id = f"alrt-{uuid.uuid4().hex[:20]}"
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO price_alert_logs (
+                    id,
+                    route_id,
+                    trigger_type,
+                    price_inr,
+                    previous_price_inr,
+                    target_price_inr,
+                    channel,
+                    recipient_email,
+                    status,
+                    provider_message_id,
+                    error_msg,
+                    sent_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, 'brevo_email', %s, %s, %s, %s, NOW())
+                """,
+                (
+                    log_id,
+                    route_id,
+                    trigger_type,
+                    price_inr,
+                    previous_price_inr,
+                    target_price_inr,
+                    recipient_email,
+                    status,
+                    provider_message_id,
+                    error_msg[:240] if error_msg else None,
+                ),
+            )
+
+
+def maybe_dispatch_route_alert(
+    conn: psycopg.Connection[dict[str, Any]],
+    route: dict[str, Any],
+    origin: str,
+    destination: str,
+    depart_str: str,
+    cheapest: ParsedItinerary,
+    prior_active_price: int | None,
+    prior_min_price: int | None,
+    source_layer: str,
+) -> None:
+    """Evaluate target_hit / new_all_time_low / price_drop and send Brevo alert."""
+    route_id = str(route["route_id"])
+    raw_target = route.get("target_price_inr")
+    target_price = int(raw_target) if raw_target is not None else None
+
+    trigger_type: str | None = None
+    if target_price is not None and cheapest.price_inr <= target_price:
+        trigger_type = "target_hit"
+    elif prior_min_price is not None and cheapest.price_inr < prior_min_price:
+        trigger_type = "new_all_time_low"
+    elif (
+        prior_active_price is not None
+        and (prior_active_price - cheapest.price_inr) >= 500
+        and ((prior_active_price - cheapest.price_inr) / prior_active_price) >= 0.10
+    ):
+        trigger_type = "price_drop"
+
+    if not trigger_type:
+        return
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT 1
+            FROM price_alert_logs
+            WHERE route_id = %s
+              AND status = 'sent'
+              AND sent_at >= NOW() - INTERVAL '24 hours'
+              AND price_inr <= %s
+            LIMIT 1
+            """,
+            (route_id, cheapest.price_inr),
+        )
+        if cur.fetchone():
+            return
+
+    api_key = os.environ.get("BREVO_API_KEY", "").strip()
+    sender_email = os.environ.get("BREVO_SENDER_EMAIL", "").strip()
+    recipient_email = os.environ.get("ALERT_RECIPIENT_EMAIL", "").strip()
+    if not api_key or not sender_email or not recipient_email:
+        _record_alert_log(
+            conn,
+            route_id,
+            trigger_type,
+            cheapest.price_inr,
+            prior_active_price,
+            target_price,
+            recipient_email or None,
+            "skipped_no_key",
+            None,
+            "missing_brevo_env",
+        )
+        return
+
+    subject, html_content, text_content = build_alert_email(
+        origin,
+        destination,
+        depart_str,
+        trigger_type,
+        cheapest,
+        prior_active_price,
+        target_price,
+        source_layer,
+    )
+    ok, msg_id, err_msg = send_brevo_email(subject, html_content, text_content)
+    _record_alert_log(
+        conn,
+        route_id,
+        trigger_type,
+        cheapest.price_inr,
+        prior_active_price,
+        target_price,
+        recipient_email,
+        "sent" if ok else "error",
+        msg_id,
+        err_msg,
+    )
+    print(
+        f"[ALERT] {origin}->{destination} ({trigger_type}) | "
+        f"price=INR {cheapest.price_inr:,} | status={'sent' if ok else 'error'} | "
+        f"to={_mask_email_for_log(recipient_email)} | err={err_msg or 'none'}"
+    )
+
+
+def maybe_send_setup_test_alert(
+    conn: psycopg.Connection[dict[str, Any]],
+    force_test: bool,
+) -> None:
+    """Send one-time setup_test verification email (or when --test-alert is passed)."""
+    api_key = os.environ.get("BREVO_API_KEY", "").strip()
+    sender_email = os.environ.get("BREVO_SENDER_EMAIL", "").strip()
+    recipient_email = os.environ.get("ALERT_RECIPIENT_EMAIL", "").strip()
+    if not api_key or not sender_email or not recipient_email:
+        return
+
+    if not force_test:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT 1
+                FROM price_alert_logs
+                WHERE trigger_type = 'setup_test'
+                  AND status = 'sent'
+                LIMIT 1
+                """
+            )
+            if cur.fetchone():
+                return
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT DISTINCT ON (tr.route_id)
+                tr.origin,
+                tr.destination,
+                tr.depart_date,
+                pi.price_inr,
+                pi.source_layer
+            FROM tracked_routes tr
+            LEFT JOIN price_intervals pi
+              ON pi.route_id = tr.route_id
+             AND pi.valid_to IS NULL
+            WHERE tr.subscriber_count > 0
+              AND tr.depart_date >= CURRENT_DATE
+            ORDER BY tr.route_id, pi.price_inr ASC NULLS LAST
+            """
+        )
+        active_rows = list(cur.fetchall())
+
+    ist_str = _format_ist_now()
+    text_lines = [
+        "AviaLedger Brevo Alerts Connected",
+        f"Verified at: {ist_str}",
+        "",
+        "Active tracked corridors:",
+    ]
+    html_items = []
+    for row in active_rows:
+        orig = str(row["origin"]).strip().upper()
+        dest = str(row["destination"]).strip().upper()
+        dep = str(row["depart_date"])[:10]
+        price = row.get("price_inr")
+        src = str(row.get("source_layer") or "—")
+        price_txt = f"INR {int(price):,}" if price is not None else "No active fare"
+        text_lines.append(f"- {orig} -> {dest} ({dep}): {price_txt} [{src}]")
+        html_items.append(
+            f'<li style="margin:6px 0;color:#E4E4E7;"><strong>{orig} &rarr; {dest}</strong> '
+            f'<span style="color:#A1A1AA;">({dep})</span>: '
+            f'<span style="color:#34D399;font-weight:600;">{price_txt}</span> '
+            f'<span style="color:#38BDF8;font-size:11px;">[{src}]</span></li>'
+        )
+
+    subject = "AviaLedger Brevo Alerts Connected"
+    text_content = "\n".join(text_lines) + "\n\nhttps://avialedger-zeta.vercel.app\n"
+    html_content = f"""
+    <div style="background:#0B0D12;color:#F4F4F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:24px;border-radius:12px;border:1px solid #27272A;max-width:520px;">
+      <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#38BDF8;font-weight:600;">Setup Verification</div>
+      <h2 style="margin:6px 0 6px 0;font-size:20px;color:#FFFFFF;">AviaLedger Brevo Alerts Connected</h2>
+      <p style="margin:0 0 14px 0;font-size:12px;color:#A1A1AA;">Verified {ist_str}. Price-drop, all-time-low, and target-fare alerts are now active.</p>
+      <ul style="padding-left:18px;margin:0 0 16px 0;font-size:13px;">
+        {''.join(html_items) or '<li style="color:#A1A1AA;">No active routes yet.</li>'}
+      </ul>
+      <a href="https://avialedger-zeta.vercel.app" style="display:inline-block;background:#00B8EE;color:#05070A;text-decoration:none;font-weight:600;font-size:12px;padding:10px 16px;border-radius:8px;">Open AviaLedger Dashboard</a>
+    </div>
+    """.strip()
+
+    ok, msg_id, err_msg = send_brevo_email(subject, html_content, text_content)
+    _record_alert_log(
+        conn,
+        None,
+        "setup_test",
+        None,
+        None,
+        None,
+        recipient_email,
+        "sent" if ok else "error",
+        msg_id,
+        err_msg,
+    )
+    print(
+        f"[ALERT] setup_test | status={'sent' if ok else 'error'} | "
+        f"to={_mask_email_for_log(recipient_email)} | msg_id={msg_id or 'none'} | "
+        f"err={err_msg or 'none'}"
+    )
 
 
 def fetch_due_routes(
@@ -1884,6 +2331,11 @@ def parse_args() -> argparse.Namespace:
         default=15,
         help="Maximum number of routes to poll in this run (default: 15)",
     )
+    parser.add_argument(
+        "--test-alert",
+        action="store_true",
+        help="Send a setup_test Brevo alert email at the end of the run",
+    )
     return parser.parse_args()
 
 
@@ -1897,6 +2349,7 @@ def main() -> int:
     limit = max(1, int(args.limit))
 
     with psycopg.connect(database_url, row_factory=dict_row) as conn:
+        ensure_alert_schema(conn)
         routes = fetch_due_routes(conn, force=bool(args.force), limit=limit)
         print(
             f"AviaLedger Poller starting: {len(routes)} route(s) queued "
@@ -1904,6 +2357,7 @@ def main() -> int:
         )
 
         if not routes:
+            maybe_send_setup_test_alert(conn, force_test=bool(args.test_alert))
             print("AviaLedger Poller completed (no routes due).")
             return 0
 
@@ -1939,6 +2393,8 @@ def main() -> int:
                     pw_state["playwright"].stop()
                 except Exception:
                     pass
+
+        maybe_send_setup_test_alert(conn, force_test=bool(args.test_alert))
 
     print("AviaLedger Poller completed.")
     return 0

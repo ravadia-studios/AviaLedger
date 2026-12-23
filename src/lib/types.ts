@@ -50,7 +50,7 @@ export interface TrackedRoute {
   cabin: CabinClass;
   currency: CurrencyCode;
   posCountry: PosCountry;
-  targetPriceInr?: number;
+  targetPriceInr?: number | null;
   isWatching: boolean;
   createdAt: string; // ISO-8601
   slot5TypicalInr: number;

@@ -15,6 +15,7 @@ import {
 import { useRoutes } from "@/components/providers/RoutesProvider";
 import { FlightLookupBar } from "@/components/routes/FlightLookupBar";
 import { PollerStatusStrip } from "@/components/routes/PollerStatusStrip";
+import { RecentAlertsPanel } from "@/components/routes/RecentAlertsPanel";
 import {
   DeviationPill,
   KpiCard,
@@ -375,6 +376,12 @@ export default function OverviewPage() {
                         </div>
                         <div className="mt-1 flex items-center gap-2">
                           <StopsBadge stopsBucket={route.stopsBucket} />
+                          {route.targetPriceInr !== undefined &&
+                            route.targetPriceInr !== null && (
+                              <span className="rounded border border-[#00B8EE]/25 bg-[#00B8EE]/10 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#38BDF8]">
+                                Target: {formatCompactInr(route.targetPriceInr)}
+                              </span>
+                            )}
                           <span className="text-[11px] text-zinc-500 truncate max-w-[140px]">
                             {route.originCity} to {route.destinationCity}
                           </span>
@@ -473,6 +480,8 @@ export default function OverviewPage() {
           </table>
         </div>
       </section>
+
+      <RecentAlertsPanel />
 
       <footer className="text-[11px] text-zinc-500 text-center sm:text-left">
         Raw Google Flights INR fare · Excludes Indian OTA convenience fees (₹150–₹499) &amp; paid baggage.

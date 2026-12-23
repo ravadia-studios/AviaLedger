@@ -16,6 +16,11 @@ on:
         required: false
         type: boolean
         default: true
+      send_test_alert:
+        description: "Send a test Brevo alert email"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: avialedger-poll-flights
@@ -47,13 +52,21 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           SERPAPI_API_KEY: ${{ secrets.SERPAPI_API_KEY }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          BREVO_SENDER_EMAIL: ${{ secrets.BREVO_SENDER_EMAIL }}
+          ALERT_RECIPIENT_EMAIL: ${{ secrets.ALERT_RECIPIENT_EMAIL }}
+          SEND_TEST_ALERT: ${{ github.event.inputs.send_test_alert || '' }}
           EVENT_NAME: ${{ github.event_name }}
           FORCE_ALL: ${{ inputs.force_all }}
         run: |
+          EXTRA_ARGS=""
+          if [ "$SEND_TEST_ALERT" = "true" ]; then
+            EXTRA_ARGS="--test-alert"
+          fi
           if [ "$EVENT_NAME" = "push" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$FORCE_ALL" = "true" ]; }; then
-            python worker/poll_flights.py --force
+            python worker/poll_flights.py --force $EXTRA_ARGS
           else
-            python worker/poll_flights.py
+            python worker/poll_flights.py $EXTRA_ARGS
           fi
 
       - name: Upload empty-run debug screenshots

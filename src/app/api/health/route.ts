@@ -39,11 +39,12 @@ export async function GET(request: NextRequest) {
     await ensureDatabaseReady();
     await sql`SELECT 1 AS ok`;
 
-    const [routesCountRows, intervalsCountRows, pollsCountRows] =
+    const [routesCountRows, intervalsCountRows, pollsCountRows, alertsCountRows] =
       await Promise.all([
         sql`SELECT COUNT(*)::int AS count FROM tracked_routes`,
         sql`SELECT COUNT(*)::int AS count FROM price_intervals`,
         sql`SELECT COUNT(*)::int AS count FROM poll_runs`,
+        sql`SELECT COUNT(*)::int AS count FROM price_alert_logs WHERE status = 'sent'`,
       ]);
 
     const payload: Record<string, unknown> = {
@@ -53,6 +54,7 @@ export async function GET(request: NextRequest) {
         trackedRoutes: Number(routesCountRows[0]?.count ?? 0),
         priceIntervals: Number(intervalsCountRows[0]?.count ?? 0),
         pollRuns: Number(pollsCountRows[0]?.count ?? 0),
+        alertsSent: Number(alertsCountRows[0]?.count ?? 0),
       },
     };
 

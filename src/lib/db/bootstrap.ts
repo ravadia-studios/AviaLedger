@@ -170,6 +170,10 @@ export function mapRouteRow(row: Record<string, unknown>): TrackedRoute {
     cabin,
     currency: "INR",
     posCountry: "IN",
+    targetPriceInr:
+      row.target_price_inr !== null && row.target_price_inr !== undefined
+        ? Number(row.target_price_inr)
+        : null,
     isWatching: Number(row.subscriber_count ?? 1) > 0,
     createdAt: toIsoString(row.created_at),
     slot5TypicalInr: Number(row.slot5_typical_inr ?? 0),
@@ -323,6 +327,34 @@ async function createSchema(sql: NeonSqlClient): Promise<void> {
       last_alerted_at TIMESTAMPTZ NULL,
       dpdp_consent_at TIMESTAMPTZ NULL
     )
+  `;
+
+  // 5. Idempotent Pass 4C alert schema
+  await sql`
+    ALTER TABLE tracked_routes
+    ADD COLUMN IF NOT EXISTS target_price_inr INTEGER
+  `;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS price_alert_logs (
+      id TEXT PRIMARY KEY,
+      route_id TEXT REFERENCES tracked_routes(route_id) ON DELETE CASCADE,
+      trigger_type TEXT NOT NULL,
+      price_inr INTEGER,
+      previous_price_inr INTEGER,
+      target_price_inr INTEGER,
+      channel TEXT NOT NULL DEFAULT 'brevo_email',
+      recipient_email TEXT,
+      status TEXT NOT NULL,
+      provider_message_id TEXT,
+      error_msg TEXT,
+      sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_price_alert_logs_route_sent
+    ON price_alert_logs (route_id, sent_at DESC)
   `;
 }
 
