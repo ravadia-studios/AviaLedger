@@ -101,21 +101,21 @@ export function AddRouteModal() {
         aria-hidden="true"
       />
 
-      <div className="relative w-full max-w-md rounded-2xl border border-white/[0.12] bg-[#12141A]/95 backdrop-blur-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_24px_64px_rgba(0,0,0,0.65)] overflow-hidden">
+      <div className="relative w-full max-w-md rounded-2xl border border-[#E8D6B3]/20 bg-[#15100C]/95 backdrop-blur-2xl shadow-[0_24px_64px_rgba(0,0,0,0.75)] overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.08]">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[#E8D6B3]/[0.10]">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#00B8EE]/35 bg-[#00B8EE]/10 text-[#00B8EE]">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#E8D6B3]/20 bg-[#221B15] text-[#E6C999]">
               <PlaneTakeoff className="h-4 w-4" />
             </div>
             <div>
               <h2
                 id="track-route-title"
-                className="text-sm font-semibold text-[#F5F7FA]"
+                className="font-editorial text-lg font-semibold text-[#F6F1E9] leading-tight"
               >
                 Track a Flight Route
               </h2>
-              <p className="text-[11px] text-[#8A94A6]">
+              <p className="text-[11px] text-[#A89C8E]">
                 Monitor fares automatically in INR
               </p>
             </div>
@@ -123,7 +123,7 @@ export function AddRouteModal() {
           <button
             type="button"
             onClick={closeAddModal}
-            className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100 transition-colors"
+            className="rounded-lg p-1.5 text-[#A89C8E] hover:bg-[#221B15] hover:text-[#F6F1E9] transition-colors"
             aria-label="Close modal"
           >
             <X className="h-4 w-4" />
@@ -261,14 +261,14 @@ export function AddRouteModal() {
               type="button"
               onClick={closeAddModal}
               disabled={isSubmitting}
-              className="h-9 rounded-lg border border-white/[0.1] bg-transparent px-4 text-xs font-medium text-zinc-300 hover:bg-white/[0.05] disabled:opacity-50 transition-colors"
+              className="h-9 rounded-full border border-[#E8D6B3]/[0.14] bg-transparent px-4 text-xs font-medium text-[#A89C8E] hover:bg-[#221B15] hover:text-[#F6F1E9] disabled:opacity-50 transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="h-9 rounded-lg border border-[#00B8EE]/50 bg-[#00B8EE]/15 px-4 text-xs font-medium text-[#38BDF8] hover:bg-[#00B8EE]/25 disabled:opacity-60 transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+              className="btn-champagne h-9 rounded-full px-5 text-xs font-semibold disabled:opacity-60"
             >
               {isSubmitting ? "Saving…" : "Start Tracking"}
             </button>

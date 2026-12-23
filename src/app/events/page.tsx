@@ -23,7 +23,7 @@ function EventTypeBadge({ type }: { type: Exclude<AnomalyType, "NORMAL"> }) {
   const isDrop = type === "ERROR_FARE" || type === "GENUINE_DROP";
   if (type === "ERROR_FARE") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1 rounded-full border border-[#34D399]/30 bg-[#34D399]/12 px-2.5 py-0.5 text-[11px] font-medium text-[#34D399] whitespace-nowrap">
         <ArrowDownRight className="h-3 w-3" />
         Unusual Deal
       </span>
@@ -31,14 +31,14 @@ function EventTypeBadge({ type }: { type: Exclude<AnomalyType, "NORMAL"> }) {
   }
   if (isDrop) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1 rounded-full border border-[#34D399]/25 bg-[#34D399]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#34D399] whitespace-nowrap">
         <ArrowDownRight className="h-3 w-3" />
         Price Drop
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/25 bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-medium text-rose-300 whitespace-nowrap">
+    <span className="inline-flex items-center gap-1 rounded-full border border-[#F07167]/25 bg-[#F07167]/12 px-2.5 py-0.5 text-[11px] font-medium text-[#F07167] whitespace-nowrap">
       <ArrowUpRight className="h-3 w-3" />
       Price Increase
     </span>
@@ -49,7 +49,6 @@ export default function PriceDropsPage() {
   const { allAnomalies } = useRoutes();
   const [filter, setFilter] = useState<EventFilter>("DROPS");
 
-  // Deduplicate identical rows sharing (routeId, rounded-minute startedAt, priceInr, type)
   const dedupedAnomalies = useMemo<AnomalyEvent[]>(() => {
     const seen = new Set<string>();
     const out: AnomalyEvent[] = [];
@@ -87,39 +86,39 @@ export default function PriceDropsPage() {
   return (
     <div className="space-y-7">
       <div className="space-y-2">
-        <h1 className="text-3xl font-semibold tracking-tight text-white">
+        <h1 className="font-editorial text-4xl font-semibold text-[#F6F1E9]">
           Price Drops
         </h1>
-        <p className="text-sm text-zinc-400">
+        <p className="text-sm text-[#A89C8E]">
           Notable fare drops and price changes spotted across your watched
           routes.
         </p>
       </div>
 
       {/* Slim 3-Metric Strip */}
-      <div className="glass-panel rounded-2xl grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08]">
+      <div className="glass-panel rounded-2xl grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#E8D6B3]/[0.09]">
         <div className="px-5 py-4 flex items-center justify-between sm:block">
-          <div className="text-xs text-zinc-400">Price Drops &amp; Deals</div>
-          <div className="sm:mt-1 font-mono text-lg font-semibold tabular-nums text-emerald-400">
+          <div className="text-xs text-[#A89C8E]">Price Drops &amp; Deals</div>
+          <div className="sm:mt-1 text-lg font-semibold tabular-nums text-[#34D399]">
             {counts.drops}
           </div>
         </div>
         <div className="px-5 py-4 flex items-center justify-between sm:block">
-          <div className="text-xs text-zinc-400">Unusual Deals</div>
-          <div className="sm:mt-1 font-mono text-lg font-semibold tabular-nums text-white">
+          <div className="text-xs text-[#A89C8E]">Unusual Deals</div>
+          <div className="sm:mt-1 text-lg font-semibold tabular-nums text-[#E6C999]">
             {counts.bigDeals}
           </div>
         </div>
         <div className="px-5 py-4 flex items-center justify-between sm:block">
-          <div className="text-xs text-zinc-400">Price Increases</div>
-          <div className="sm:mt-1 font-mono text-lg font-semibold tabular-nums text-rose-400">
+          <div className="text-xs text-[#A89C8E]">Price Increases</div>
+          <div className="sm:mt-1 text-lg font-semibold tabular-nums text-[#F07167]">
             {counts.increases}
           </div>
         </div>
       </div>
 
-      {/* Rounded-full Filter Pills (Defaults to Drops & Deals) */}
-      <div className="inline-flex flex-wrap items-center gap-1 rounded-full bg-white/[0.04] border border-white/[0.08] p-1">
+      {/* Smoked-Bronze Filter Pills */}
+      <div className="inline-flex flex-wrap items-center gap-1 rounded-full bg-[#19130E] border border-[#E8D6B3]/[0.10] p-1">
         {(
           [
             { key: "DROPS", label: `Drops & Deals (${counts.drops})` },
@@ -133,8 +132,8 @@ export default function PriceDropsPage() {
             onClick={() => setFilter(opt.key)}
             className={`rounded-full px-4 py-1.5 text-xs font-medium transition-colors ${
               filter === opt.key
-                ? "bg-white/[0.11] text-white"
-                : "text-zinc-400 hover:text-white"
+                ? "bg-[#2B221A] text-[#F6F1E9] border border-[#E8D6B3]/[0.14]"
+                : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
             }`}
           >
             {opt.label}
@@ -143,11 +142,11 @@ export default function PriceDropsPage() {
       </div>
 
       {/* Feed Table */}
-      <section className="rounded-2xl bg-[#0A0E15] border border-white/[0.08] overflow-hidden">
+      <section className="glass-panel rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse min-w-[740px]">
             <thead>
-              <tr className="border-b border-white/[0.06] bg-white/[0.015] text-[11px] font-medium text-zinc-500">
+              <tr className="border-b border-[#E8D6B3]/[0.08] bg-[#19130E]/60 text-[11px] font-medium text-[#A89C8E]">
                 <th className="py-3 pl-5 pr-3">Change</th>
                 <th className="py-3 px-3">Route</th>
                 <th className="py-3 px-3">Spotted (IST)</th>
@@ -158,22 +157,22 @@ export default function PriceDropsPage() {
                 <th className="py-3 pl-3 pr-5 text-right" aria-label="View" />
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.06] text-xs">
+            <tbody className="divide-y divide-[#E8D6B3]/[0.07] text-xs">
               {filtered.length === 0 ? (
                 <tr>
                   <td
                     colSpan={8}
                     className="py-14 px-5 text-center space-y-2"
                   >
-                    <p className="text-zinc-300 font-medium">
+                    <p className="text-[#F6F1E9] font-medium">
                       No drops in this view yet.
                     </p>
-                    <p className="text-xs text-zinc-500">
+                    <p className="text-xs text-[#74685C]">
                       Try switching to{" "}
                       <button
                         type="button"
                         onClick={() => setFilter("ALL")}
-                        className="text-[#00B8EE] hover:underline"
+                        className="text-[#E6C999] hover:underline"
                       >
                         All Changes
                       </button>{" "}
@@ -194,7 +193,7 @@ export default function PriceDropsPage() {
                   return (
                     <tr
                       key={evt.eventId}
-                      className="hover:bg-white/[0.025] transition-colors"
+                      className="hover:bg-[#1E1712] transition-colors"
                     >
                       <td className="py-3.5 pl-5 pr-3 whitespace-nowrap">
                         <EventTypeBadge type={evt.type} />
@@ -202,31 +201,31 @@ export default function PriceDropsPage() {
                       <td className="py-3.5 px-3 whitespace-nowrap">
                         <Link
                           href={`/route/${evt.routeSlug}`}
-                          className="font-mono font-semibold text-white hover:text-[#00CFEB] transition-colors"
+                          className="font-semibold text-[#F6F1E9] hover:text-[#E6C999] transition-colors"
                         >
                           {evt.routePair.replace("-", " → ")}
                         </Link>
                       </td>
-                      <td className="py-3.5 px-3 font-mono text-[11px] tabular-nums text-zinc-400 whitespace-nowrap">
+                      <td className="py-3.5 px-3 text-[11px] tabular-nums text-[#A89C8E] whitespace-nowrap">
                         {formatIstDateTime12h(evt.startedAt)}
                       </td>
-                      <td className="py-3.5 px-3 text-[11px] tabular-nums text-zinc-400 whitespace-nowrap">
+                      <td className="py-3.5 px-3 text-[11px] tabular-nums text-[#A89C8E] whitespace-nowrap">
                         {lastedText}
                       </td>
-                      <td className="py-3.5 px-3 text-zinc-200 whitespace-nowrap">
+                      <td className="py-3.5 px-3 text-[#F6F1E9] whitespace-nowrap">
                         {evt.airlineName}
                       </td>
-                      <td className="py-3.5 px-3 text-right font-mono font-semibold tabular-nums text-white whitespace-nowrap">
+                      <td className="py-3.5 px-3 text-right font-semibold tabular-nums text-[#F6F1E9] whitespace-nowrap">
                         {formatCompactInr(evt.priceInr)}
                       </td>
-                      <td className="py-3.5 px-3 text-right font-mono text-[11px] tabular-nums whitespace-nowrap">
+                      <td className="py-3.5 px-3 text-right text-[11px] tabular-nums whitespace-nowrap">
                         <span
                           className={
                             pct <= -5
-                              ? "text-emerald-400"
+                              ? "text-[#34D399]"
                               : pct >= 5
-                                ? "text-rose-400"
-                                : "text-zinc-400"
+                                ? "text-[#F07167]"
+                                : "text-[#A89C8E]"
                           }
                         >
                           {pct > 0
@@ -237,7 +236,7 @@ export default function PriceDropsPage() {
                       <td className="py-3.5 pl-3 pr-5 text-right whitespace-nowrap">
                         <Link
                           href={`/route/${evt.routeSlug}`}
-                          className="inline-flex items-center gap-0.5 text-xs font-medium text-[#00B8EE] hover:text-[#19C7FA]"
+                          className="inline-flex items-center gap-0.5 text-xs font-medium text-[#E6C999] hover:text-[#F3E1BF]"
                         >
                           View
                           <ChevronRight className="h-3.5 w-3.5" />

@@ -7,39 +7,50 @@ import { Plus } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Routes" },
-  { href: "/events", label: "Price Drops" },
-  { href: "/status", label: "Status" },
+  { href: "/", label: "Routes", match: (p: string) => p === "/" || p.startsWith("/route/") },
+  { href: "/events", label: "Drops", match: (p: string) => p.startsWith("/events") },
+  { href: "/#flight-lookup", label: "Lookup", match: () => false },
+  { href: "/status", label: "Status", match: (p: string) => p.startsWith("/status") },
 ] as const;
 
-export function AviaLogoMark({ size = 28 }: { size?: number }) {
+export function AviaLogoMark({ size = 30 }: { size?: number }) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 28 28"
+      viewBox="0 0 32 32"
       fill="none"
       className="shrink-0"
       aria-hidden="true"
     >
+      <defs>
+        <linearGradient id="crestGold" x1="4" y1="6" x2="28" y2="26" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#F3E1BF" />
+          <stop offset="100%" stopColor="#D4AE6A" />
+        </linearGradient>
+      </defs>
       <rect
         x="1"
         y="1"
-        width="26"
-        height="26"
-        rx="8"
-        fill="#0D131D"
-        stroke="rgba(255,255,255,0.16)"
+        width="30"
+        height="30"
+        rx="9"
+        fill="#19130E"
+        stroke="rgba(232,214,179,0.22)"
         strokeWidth="1"
       />
+      {/* Refined winged crest mark */}
       <path
-        d="M6.5 18.5H10.5V13.5H15.5V9.5H21.5"
-        stroke="#00B8EE"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
+        d="M6 19.5C10.5 18.8 14.5 16.5 19.5 11.5L26 9.5C23.5 13 20.2 16.2 16.4 18.4L21.5 19.8L19.6 21.6L13.5 20C10.9 21.1 8.4 21.6 6 21.8V19.5Z"
+        fill="url(#crestGold)"
       />
-      <circle cx="21.5" cy="9.5" r="2" fill="#34D399" />
+      <path
+        d="M8 14.2C11.4 13.7 14.4 12.6 17.5 10.6"
+        stroke="#E6C999"
+        strokeOpacity="0.6"
+        strokeWidth="1.2"
+        strokeLinecap="round"
+      />
     </svg>
   );
 }
@@ -48,41 +59,38 @@ export function TopNavbar() {
   const pathname = usePathname();
   const { openAddModal } = useRoutes();
 
-  const isNavActive = (href: string) => {
-    if (href === "/") return pathname === "/" || pathname.startsWith("/route/");
-    return pathname.startsWith(href);
-  };
-
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-white/[0.06] bg-[#05070B]/80 backdrop-blur-xl">
+    <header className="sticky top-0 z-40 w-full bg-[#0D0A08]/80 backdrop-blur-xl border-b border-[#E8D6B3]/[0.09]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex h-16 items-center justify-between gap-4">
-          {/* Left: Brand */}
-          <Link
-            href="/"
-            className="flex items-center gap-2.5 shrink-0 group"
-          >
+          {/* Left: Brand Crest */}
+          <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
             <AviaLogoMark />
-            <span className="text-[15px] font-semibold tracking-tight text-white group-hover:text-[#00CFEB] transition-colors">
-              AviaLedger
-            </span>
+            <div className="leading-none">
+              <div className="text-[15px] font-semibold tracking-tight text-[#F6F1E9] group-hover:text-[#E6C999] transition-colors">
+                AviaLedger
+              </div>
+              <div className="mt-0.5 text-[10px] tracking-[0.06em] text-[#74685C]">
+                by Ravadia Studios
+              </div>
+            </div>
           </Link>
 
-          {/* Center: Pill Navigation (Desktop) */}
+          {/* Center: Smoked-Bronze Pill Nav */}
           <nav
             aria-label="Primary navigation"
-            className="hidden sm:flex items-center gap-1 rounded-full bg-white/[0.04] border border-white/[0.08] p-1"
+            className="hidden md:flex items-center gap-1 rounded-full bg-[#19130E]/90 border border-[#E8D6B3]/[0.10] p-1"
           >
-            {NAV_ITEMS.map(({ href, label }) => {
-              const active = isNavActive(href);
+            {NAV_ITEMS.map(({ href, label, match }) => {
+              const active = match(pathname);
               return (
                 <Link
                   key={href}
                   href={href}
                   className={`rounded-full px-4 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
                     active
-                      ? "bg-white/[0.11] text-white"
-                      : "text-zinc-400 hover:text-white"
+                      ? "bg-[#2B221A] text-[#F6F1E9] border border-[#E8D6B3]/[0.14]"
+                      : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
                   }`}
                 >
                   {label}
@@ -91,33 +99,40 @@ export function TopNavbar() {
             })}
           </nav>
 
-          {/* Right: Single Primary CTA */}
-          <button
-            type="button"
-            onClick={() => openAddModal()}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#00B8EE] hover:bg-[#19C7FA] text-[#041016] font-semibold px-4 py-1.5 text-sm shadow-[0_0_24px_rgba(0,184,238,0.22)] transition-colors shrink-0"
-          >
-            <Plus className="h-4 w-4 stroke-[2.5]" />
-            <span>Track Route</span>
-          </button>
+          {/* Right: Status Pill + Champagne CTA */}
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="hidden lg:inline-flex items-center gap-2 rounded-full bg-[#17120E] border border-[#E8D6B3]/[0.10] px-3 py-1.5 text-[11px] font-medium text-[#A89C8E]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" />
+              <span>Live · INR · IST</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => openAddModal()}
+              className="btn-champagne inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs sm:text-sm font-semibold shrink-0"
+            >
+              <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+              <span>Track Flight</span>
+            </button>
+          </div>
         </div>
 
         {/* Mobile Pill Nav */}
         <nav
           aria-label="Mobile navigation"
-          className="flex sm:hidden items-center gap-1 pb-3 overflow-x-auto"
+          className="flex md:hidden items-center pb-3 overflow-x-auto"
         >
-          <div className="inline-flex items-center gap-1 rounded-full bg-white/[0.04] border border-white/[0.08] p-1">
-            {NAV_ITEMS.map(({ href, label }) => {
-              const active = isNavActive(href);
+          <div className="inline-flex items-center gap-1 rounded-full bg-[#19130E]/90 border border-[#E8D6B3]/[0.10] p-1">
+            {NAV_ITEMS.map(({ href, label, match }) => {
+              const active = match(pathname);
               return (
                 <Link
                   key={href}
                   href={href}
                   className={`rounded-full px-3.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
                     active
-                      ? "bg-white/[0.11] text-white"
-                      : "text-zinc-400 hover:text-white"
+                      ? "bg-[#2B221A] text-[#F6F1E9] border border-[#E8D6B3]/[0.14]"
+                      : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
                   }`}
                 >
                   {label}

@@ -59,10 +59,10 @@ export default function SystemStatusPage() {
     <div className="space-y-7">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-2">
-          <h1 className="text-3xl font-semibold tracking-tight text-white">
+          <h1 className="font-editorial text-4xl font-semibold text-[#F6F1E9]">
             System Status
           </h1>
-          <p className="text-sm text-zinc-400">
+          <p className="text-sm text-[#A89C8E]">
             Live overview of automatic fare checks and email alert delivery.
           </p>
         </div>
@@ -71,7 +71,7 @@ export default function SystemStatusPage() {
           type="button"
           onClick={() => void loadHealth()}
           disabled={loading}
-          className="inline-flex items-center gap-2 self-start sm:self-auto h-9 rounded-full border border-white/[0.12] bg-white/[0.05] hover:bg-white/[0.1] px-4 text-xs font-medium text-white disabled:opacity-60 transition-colors"
+          className="inline-flex items-center gap-2 self-start sm:self-auto h-9 rounded-full border border-[#E8D6B3]/[0.14] bg-[#221B15] hover:border-[#E8D6B3]/30 px-4 text-xs font-medium text-[#F6F1E9] disabled:opacity-60 transition-colors"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
           Refresh
@@ -84,19 +84,19 @@ export default function SystemStatusPage() {
           <div
             className={`flex h-10 w-10 items-center justify-center rounded-full ${
               isHealthy
-                ? "bg-emerald-500/12 text-emerald-400"
-                : "bg-amber-500/12 text-amber-300"
+                ? "bg-[#34D399]/12 text-[#34D399]"
+                : "bg-[#E6C999]/12 text-[#E6C999]"
             }`}
           >
             <CheckCircle2 className="h-5 w-5" />
           </div>
           <div>
-            <div className="text-base font-semibold text-white">
+            <div className="text-base font-semibold text-[#F6F1E9]">
               {isHealthy
                 ? "All systems operational"
                 : "Fare checking in progress"}
             </div>
-            <div className="text-xs text-zinc-400">
+            <div className="text-xs text-[#A89C8E]">
               {recentPolls[0]?.polledAt
                 ? `Last check completed ${formatIstDateTime12h(recentPolls[0].polledAt)}`
                 : "Waiting for latest check"}
@@ -107,8 +107,8 @@ export default function SystemStatusPage() {
         <span
           className={`rounded-full border px-3 py-1 text-xs font-medium ${
             health?.brevoVerificationReady
-              ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
-              : "border-white/[0.1] bg-white/[0.04] text-zinc-400"
+              ? "border-[#34D399]/25 bg-[#34D399]/12 text-[#34D399]"
+              : "border-[#E8D6B3]/[0.12] bg-[#221B15] text-[#A89C8E]"
           }`}
         >
           {health?.brevoVerificationReady
@@ -118,43 +118,43 @@ export default function SystemStatusPage() {
       </div>
 
       {/* Slim 4-Metric Strip */}
-      <div className="glass-panel rounded-2xl grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 divide-x divide-white/[0.08]">
+      <div className="glass-panel rounded-2xl grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 divide-x divide-[#E8D6B3]/[0.09]">
         <div className="p-5 space-y-1">
-          <div className="text-xs text-zinc-400">Tracked Routes</div>
-          <div className="font-mono text-2xl font-semibold tabular-nums text-white">
+          <div className="text-xs text-[#A89C8E]">Tracked Routes</div>
+          <div className="text-2xl font-semibold tabular-nums text-[#F6F1E9]">
             {health?.counts?.trackedRoutes ?? "—"}
           </div>
         </div>
         <div className="p-5 space-y-1">
-          <div className="text-xs text-zinc-400">Price Snapshots</div>
-          <div className="font-mono text-2xl font-semibold tabular-nums text-white">
+          <div className="text-xs text-[#A89C8E]">Price Snapshots</div>
+          <div className="text-2xl font-semibold tabular-nums text-[#F6F1E9]">
             {health?.counts?.priceIntervals ?? "—"}
           </div>
         </div>
         <div className="p-5 space-y-1">
-          <div className="text-xs text-zinc-400">Active Subscribers</div>
-          <div className="font-mono text-2xl font-semibold tabular-nums text-white">
+          <div className="text-xs text-[#A89C8E]">Active Subscribers</div>
+          <div className="text-2xl font-semibold tabular-nums text-[#E6C999]">
             {health?.counts?.activeSubscriptions ?? "—"}
           </div>
         </div>
         <div className="p-5 space-y-1">
-          <div className="text-xs text-zinc-400">Alerts Sent</div>
-          <div className="font-mono text-2xl font-semibold tabular-nums text-emerald-400">
+          <div className="text-xs text-[#A89C8E]">Alerts Sent</div>
+          <div className="text-2xl font-semibold tabular-nums text-[#34D399]">
             {health?.counts?.alertsSent ?? "—"}
           </div>
         </div>
       </div>
 
       {/* Recent Checks */}
-      <section className="rounded-2xl bg-[#0A0E15] border border-white/[0.08] overflow-hidden">
-        <div className="px-5 py-4 border-b border-white/[0.07]">
-          <h2 className="text-sm font-semibold text-white">
+      <section className="glass-panel rounded-2xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E8D6B3]/[0.09]">
+          <h2 className="font-editorial text-xl font-semibold text-[#F6F1E9]">
             Recent Fare Checks
           </h2>
         </div>
-        <div className="divide-y divide-white/[0.06]">
+        <div className="divide-y divide-[#E8D6B3]/[0.07]">
           {recentPolls.length === 0 ? (
-            <p className="py-10 px-5 text-center text-xs text-zinc-400">
+            <p className="py-10 px-5 text-center text-xs text-[#A89C8E]">
               No recent checks recorded yet.
             </p>
           ) : (
@@ -168,17 +168,17 @@ export default function SystemStatusPage() {
                   <div className="flex items-center gap-3">
                     <span
                       className={`h-2 w-2 rounded-full ${
-                        ok ? "bg-[#10B981]" : "bg-amber-400"
+                        ok ? "bg-[#34D399]" : "bg-[#E6C999]"
                       }`}
                     />
-                    <span className="font-mono font-semibold text-white">
+                    <span className="font-semibold text-[#F6F1E9]">
                       {poll.route.replace("->", " → ")}
                     </span>
-                    <span className="text-zinc-400">
+                    <span className="text-[#A89C8E]">
                       {ok ? "Updated successfully" : "Retrying automatically"}
                     </span>
                   </div>
-                  <span className="font-mono text-[11px] tabular-nums text-zinc-500">
+                  <span className="text-[11px] tabular-nums text-[#74685C]">
                     {formatIstDateTime12h(poll.polledAt)}
                   </span>
                 </div>

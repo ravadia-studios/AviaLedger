@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown,
@@ -13,6 +14,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import { CabinWindowBackdrop } from "@/components/layout/CabinWindowBackdrop";
 import { useRoutes } from "@/components/providers/RoutesProvider";
 import { ActivityAccordion } from "@/components/routes/ActivityAccordion";
 import { getAirportCityName } from "@/lib/airports";
@@ -24,6 +26,7 @@ import {
   formatRelativeTime,
   formatStopsLabel,
 } from "@/lib/format";
+import type { PriceInterval } from "@/lib/types";
 
 interface HealthRecentPoll {
   route: string;
@@ -57,13 +60,8 @@ interface LookupResponse {
   ok: boolean;
   error?: string;
   query?: string;
-  flight?: {
-    callsign: string;
-    callsignIata: string | null;
-  };
-  airline?: {
-    name: string | null;
-  };
+  flight?: { callsign: string; callsignIata: string | null };
+  airline?: { name: string | null };
   origin?: { iata: string; city: string | null; name: string | null };
   destination?: { iata: string; city: string | null; name: string | null };
   trackedMatches?: LookupTrackedMatch[];
@@ -78,10 +76,10 @@ function VerdictPill({
 }) {
   const styles =
     tone === "emerald"
-      ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-300"
+      ? "border-[#34D399]/25 bg-[#34D399]/12 text-[#34D399]"
       : tone === "rose"
-        ? "border-rose-500/25 bg-rose-500/10 text-rose-300"
-        : "border-white/[0.1] bg-white/[0.04] text-zinc-300";
+        ? "border-[#F07167]/25 bg-[#F07167]/12 text-[#F07167]"
+        : "border-[#E8D6B3]/[0.14] bg-[#221B15] text-[#E6C999]";
 
   return (
     <span
@@ -96,7 +94,7 @@ function TrendChip({ pct }: { pct: number }) {
   const rounded = Math.round(Math.abs(pct));
   if (pct <= -3) {
     return (
-      <span className="inline-flex items-center gap-0.5 text-[11px] font-medium tabular-nums text-emerald-400">
+      <span className="inline-flex items-center gap-0.5 text-[11px] font-medium tabular-nums text-[#34D399]">
         <ArrowDown className="h-3 w-3" />
         {rounded}%
       </span>
@@ -104,22 +102,227 @@ function TrendChip({ pct }: { pct: number }) {
   }
   if (pct >= 3) {
     return (
-      <span className="inline-flex items-center gap-0.5 text-[11px] font-medium tabular-nums text-rose-400">
+      <span className="inline-flex items-center gap-0.5 text-[11px] font-medium tabular-nums text-[#F07167]">
         <ArrowUp className="h-3 w-3" />
         {rounded}%
       </span>
     );
   }
-  return <span className="text-[11px] font-medium text-zinc-500">Steady</span>;
+  return <span className="text-[11px] font-medium text-[#74685C]">Steady</span>;
+}
+
+function GoldStepPreview({ intervals }: { intervals: PriceInterval[] }) {
+  const sorted = useMemo(
+    () =>
+      [...intervals].sort(
+        (a, b) =>
+          new Date(a.validFrom).getTime() - new Date(b.validFrom).getTime()
+      ),
+    [intervals]
+  );
+
+  // Dedupe by minute picking cheapest so preview line is super clean
+  const series = useMemo(() => {
+    const byMin = new Map<number, PriceInterval>();
+    for (const iv of sorted) {
+      const k = Math.floor(new Date(iv.validFrom).getTime() / 60000);
+      const prev = byMin.get(k);
+      if (!prev || iv.priceInr < prev.priceInr) byMin.set(k, iv);
+    }
+    const list = Array.from(byMin.values()).sort(
+      (a, b) =>
+        new Date(a.validFrom).getTime() - new Date(b.validFrom).getTime()
+    );
+    return list.length > 0 ? list : sorted;
+  }, [sorted]);
+
+  const width = 460;
+  const height = 148;
+  const padX = 12;
+  const padY = 20;
+
+  if (series.length < 2) {
+    const val = series[0]?.priceInr ?? 0;
+    return (
+      <div className="h-[148px] flex flex-col justify-center items-center rounded-xl border border-[#E8D6B3]/[0.08] bg-[#110D0A]/60 text-xs text-[#A89C8E]">
+        <span>Baseline recorded</span>
+        {val > 0 && (
+          <span className="mt-1 font-semibold tabular-nums text-[#E6C999]">
+            {formatCompactInr(val)}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  const prices = series.map((s) => s.priceInr);
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
+  const range = Math.max(1, max - min);
+  const innerW = width - padX * 2;
+  const innerH = height - padY * 2 - 14;
+
+  const coords = series.map((s, idx) => ({
+    x: padX + (idx / (series.length - 1)) * innerW,
+    y: padY + (1 - (s.priceInr - min) / range) * innerH,
+    days: s.daysToDepart,
+  }));
+
+  const parts: string[] = [
+    `M ${coords[0].x.toFixed(1)} ${coords[0].y.toFixed(1)}`,
+  ];
+  for (let i = 1; i < coords.length; i += 1) {
+    parts.push(`H ${coords[i].x.toFixed(1)} V ${coords[i].y.toFixed(1)}`);
+  }
+  const linePath = parts.join(" ");
+  const last = coords[coords.length - 1];
+  const baseLineY = padY + innerH + 6;
+  const areaPath = `${linePath} V ${baseLineY} H ${coords[0].x.toFixed(1)} Z`;
+
+  const markers: Array<{ x: number; label: string }> = [];
+  const seen = new Set<number>();
+  for (let i = 1; i < coords.length; i += 1) {
+    for (const target of [21, 14, 7]) {
+      if (!seen.has(target) && coords[i - 1].days > target && coords[i].days <= target) {
+        seen.add(target);
+        markers.push({ x: coords[i].x, label: `${target}d` });
+      }
+    }
+  }
+
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      className="w-full h-[148px] overflow-visible"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="champagneArea" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#E6C999" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="#E6C999" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+
+      {/* Subtle horizontal gridlines */}
+      {[0.25, 0.55, 0.85].map((r) => {
+        const gy = padY + r * innerH;
+        return (
+          <line
+            key={r}
+            x1={padX}
+            y1={gy}
+            x2={width - padX}
+            y2={gy}
+            stroke="rgba(232,214,179,0.08)"
+            strokeDasharray="3 4"
+          />
+        );
+      })}
+
+      {/* Subtle 21d/14d/7d guides */}
+      {markers.map((m) => (
+        <g key={m.label}>
+          <line
+            x1={m.x}
+            y1={padY - 4}
+            x2={m.x}
+            y2={baseLineY}
+            stroke="rgba(232,214,179,0.16)"
+            strokeDasharray="2 3"
+          />
+          <text
+            x={m.x}
+            y={height - 2}
+            textAnchor="middle"
+            fill="#74685C"
+            fontSize="10"
+          >
+            {m.label}
+          </text>
+        </g>
+      ))}
+
+      {/* Soft gold area fill + luminous champagne stroke */}
+      <path d={areaPath} fill="url(#champagneArea)" />
+      <path
+        d={linePath}
+        fill="none"
+        stroke="#E6C999"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Glowing live endpoint */}
+      <circle cx={last.x} cy={last.y} r="6" fill="#E6C999" fillOpacity="0.22" />
+      <circle cx={last.x} cy={last.y} r="3" fill="#F3E1BF" />
+    </svg>
+  );
+}
+
+function MicroSparkline({
+  intervals,
+  color,
+}: {
+  intervals: PriceInterval[];
+  color: string;
+}) {
+  const prices = useMemo(() => {
+    const sorted = [...intervals].sort(
+      (a, b) =>
+        new Date(a.validFrom).getTime() - new Date(b.validFrom).getTime()
+    );
+    const slice = sorted.slice(-18).map((s) => s.priceInr);
+    return slice.length >= 2 ? slice : [50, 50];
+  }, [intervals]);
+
+  const w = 78;
+  const h = 28;
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
+  const range = Math.max(1, max - min);
+
+  const pts = prices.map((p, i) => ({
+    x: 2 + (i / (prices.length - 1)) * (w - 4),
+    y: 4 + (1 - (p - min) / range) * (h - 8),
+  }));
+  const parts = [`M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`];
+  for (let i = 1; i < pts.length; i += 1) {
+    parts.push(`L ${pts[i].x.toFixed(1)} ${pts[i].y.toFixed(1)}`);
+  }
+
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true" className="shrink-0">
+      <path
+        d={parts.join(" ")}
+        fill="none"
+        stroke={color}
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx={pts[pts.length - 1].x} cy={pts[pts.length - 1].y} r="2.2" fill={color} />
+    </svg>
+  );
 }
 
 export default function HomePage() {
   const router = useRouter();
-  const { routes, metricsByRouteId, searchQuery, setSearchQuery, openAddModal } =
-    useRoutes();
+  const {
+    routes,
+    intervalsByRouteId,
+    metricsByRouteId,
+    searchQuery,
+    setSearchQuery,
+    openAddModal,
+  } = useRoutes();
 
   const [health, setHealth] = useState<HealthSummaryResponse | null>(null);
   const [healthLoading, setHealthLoading] = useState(false);
+  const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
+
+  const [quickOrigin, setQuickOrigin] = useState("DEL");
+  const [quickDest, setQuickDest] = useState("BOM");
 
   const [flightCode, setFlightCode] = useState("");
   const [lookupLoading, setLookupLoading] = useState(false);
@@ -143,6 +346,57 @@ export default function HomePage() {
   useEffect(() => {
     void loadHealth();
   }, [loadHealth]);
+
+  const featuredRoute = useMemo(() => {
+    if (selectedRouteId) {
+      const found = routes.find((r) => r.routeId === selectedRouteId);
+      if (found) return found;
+    }
+    return (
+      routes.find((r) => r.origin === "DEL" && r.destination === "BOM") ??
+      routes[0] ??
+      null
+    );
+  }, [routes, selectedRouteId]);
+
+  const featuredMetrics = featuredRoute
+    ? metricsByRouteId.get(featuredRoute.routeId) ?? null
+    : null;
+  const featuredIntervals = featuredRoute
+    ? intervalsByRouteId.get(featuredRoute.routeId) ?? []
+    : [];
+
+  const watchlistRoutes = useMemo(() => {
+    const others = routes.filter((r) => r.routeId !== featuredRoute?.routeId);
+    return (others.length >= 3 ? others : routes).slice(0, 3);
+  }, [routes, featuredRoute]);
+
+  const filteredRoutes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return routes;
+    return routes.filter((route) => {
+      const metrics = metricsByRouteId.get(route.routeId);
+      const originCity = getAirportCityName(route.origin).toLowerCase();
+      const destCity = getAirportCityName(route.destination).toLowerCase();
+      const carrier =
+        metrics?.currentBestInterval?.airlineName.toLowerCase() ?? "";
+      const carrierCode =
+        metrics?.currentBestInterval?.airlineCode.toLowerCase() ?? "";
+      return [
+        route.origin,
+        route.destination,
+        originCity,
+        destCity,
+        `${route.origin}-${route.destination}`,
+        `${route.origin} ${route.destination}`,
+        carrier,
+        carrierCode,
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [routes, metricsByRouteId, searchQuery]);
 
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -173,291 +427,273 @@ export default function HomePage() {
     }
   };
 
-  const filteredRoutes = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return routes;
-    return routes.filter((route) => {
-      const metrics = metricsByRouteId.get(route.routeId);
-      const originCity = getAirportCityName(route.origin).toLowerCase();
-      const destCity = getAirportCityName(route.destination).toLowerCase();
-      const carrier =
-        metrics?.currentBestInterval?.airlineName.toLowerCase() ?? "";
-      const carrierCode =
-        metrics?.currentBestInterval?.airlineCode.toLowerCase() ?? "";
-      const haystack = [
-        route.origin,
-        route.destination,
-        originCity,
-        destCity,
-        `${route.origin}-${route.destination}`,
-        `${route.origin} ${route.destination}`,
-        carrier,
-        carrierCode,
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(q);
-    });
-  }, [routes, metricsByRouteId, searchQuery]);
-
-  const kpis = useMemo(() => {
-    let lowestFare = Number.POSITIVE_INFINITY;
-    let lowestPair = "—";
-    let routeSubsSum = 0;
-
-    for (const route of routes) {
-      routeSubsSum += route.alertSubscriberCount ?? 0;
-      const m = metricsByRouteId.get(route.routeId);
-      if (m && m.currentPriceInr > 0 && m.currentPriceInr < lowestFare) {
-        lowestFare = m.currentPriceInr;
-        lowestPair = `${route.origin} → ${route.destination}`;
-      }
-    }
-
-    const recentPolls = health?.recentPolls ?? [];
-    const latestThree = recentPolls.slice(0, 3);
-    const okCount = latestThree.filter(
-      (p) => p.status.toLowerCase() === "ok"
-    ).length;
-    const isHealthy =
-      latestThree.length === 0 ? true : okCount === latestThree.length;
-
-    return {
-      activeRoutes: routes.length,
-      lowestFare: Number.isFinite(lowestFare) ? lowestFare : null,
-      lowestPair,
-      activeSubscribers: health?.counts?.activeSubscriptions ?? routeSubsSum,
-      isHealthy,
-      lastPolledAt: recentPolls[0]?.polledAt ?? null,
-    };
-  }, [routes, metricsByRouteId, health]);
-
+  const lastPolledAt = health?.recentPolls?.[0]?.polledAt ?? null;
+  const totalChecks = health?.counts?.pollRuns ?? 0;
   const primaryMatch = lookupResult?.trackedMatches?.[0] ?? null;
 
   return (
-    <div className="space-y-8">
-      {/* Compact Editorial Hero */}
-      <section className="space-y-5">
-        <div className="space-y-3">
-          <div className="inline-flex items-center gap-2 rounded-full border border-white/[0.09] bg-white/[0.03] px-3 py-1 text-xs text-zinc-300">
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                kpis.isHealthy ? "bg-[#10B981]" : "bg-amber-400"
-              }`}
-            />
-            <span>
-              Live fare tracking · Checked{" "}
-              {kpis.lastPolledAt ? formatRelativeTime(kpis.lastPolledAt) : "—"}
-            </span>
+    <div className="space-y-12">
+      {/* CINEMATIC FIRST CLASS LOUNGE HERO */}
+      <section className="relative pt-2 sm:pt-4">
+        <CabinWindowBackdrop />
+
+        <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+          {/* Left Column: Editorial Serif + Smoked-Bronze Quick-Track Bar */}
+          <div className="lg:col-span-6 space-y-6">
+            <div className="inline-flex items-center gap-2 rounded-full bg-[#1D1610]/85 border border-[#E8D6B3]/15 px-3.5 py-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-[#E6C999]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#E6C999]" />
+              <span>FIRST CLASS FARE INTELLIGENCE</span>
+            </div>
+
+            <h1 className="font-editorial text-5xl sm:text-6xl font-semibold leading-[1.04] text-[#F6F1E9]">
+              Fly Smarter.
+              <br />
+              Pay Less.
+            </h1>
+
+            <p className="text-base text-[#A89C8E] max-w-md leading-relaxed">
+              Automated INR fare monitoring &amp; instant email drop alerts.
+            </p>
+
+            {/* Interactive Smoked-Bronze Quick-Track Bar */}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                openAddModal({
+                  origin: quickOrigin.trim().toUpperCase() || undefined,
+                  destination: quickDest.trim().toUpperCase() || undefined,
+                });
+              }}
+              className="rounded-full bg-[#18130F]/90 border border-[#E8D6B3]/15 p-1.5 backdrop-blur-xl shadow-2xl flex items-center gap-1.5 max-w-lg"
+            >
+              <div className="flex items-center gap-1.5 pl-3 pr-1 flex-1 min-w-0">
+                <input
+                  type="text"
+                  maxLength={3}
+                  value={quickOrigin}
+                  onChange={(e) => setQuickOrigin(e.target.value.toUpperCase())}
+                  aria-label="Origin airport code"
+                  className="w-11 bg-transparent text-xs font-semibold uppercase tracking-wider text-[#F6F1E9] focus:outline-none text-center"
+                />
+                <ArrowRight className="h-3.5 w-3.5 text-[#E6C999] shrink-0" />
+                <input
+                  type="text"
+                  maxLength={3}
+                  value={quickDest}
+                  onChange={(e) => setQuickDest(e.target.value.toUpperCase())}
+                  aria-label="Destination airport code"
+                  className="w-11 bg-transparent text-xs font-semibold uppercase tracking-wider text-[#F6F1E9] focus:outline-none text-center"
+                />
+                <span className="hidden sm:inline text-[#74685C] mx-1">·</span>
+                <span className="hidden sm:inline text-xs text-[#A89C8E] truncate">
+                  {featuredRoute
+                    ? formatDisplayDate(featuredRoute.departDate)
+                    : "Economy"}
+                </span>
+              </div>
+
+              <button
+                type="submit"
+                className="btn-champagne inline-flex items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-semibold whitespace-nowrap shrink-0"
+              >
+                <span>Track Fare</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </form>
+
+            {/* Subtle live telemetry footnote */}
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[#A89C8E] tabular-nums">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" />
+              <span>
+                {routes.length} tracked {routes.length === 1 ? "route" : "routes"}
+                {totalChecks > 0 ? ` · ${totalChecks} price checks` : ""}
+                {lastPolledAt
+                  ? ` · Updated ${formatRelativeTime(lastPolledAt)}`
+                  : ""}
+              </span>
+            </div>
           </div>
 
-          <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-white">
-            Track flight fares. Catch every drop.
-          </h1>
-          <p className="text-sm sm:text-[15px] text-zinc-400 max-w-2xl">
-            Automated INR fare history and instant email alerts across your
-            watched routes.
-          </p>
+          {/* Right Column: Smoked-Bronze Liquid-Glass Featured Fare Card */}
+          <div className="lg:col-span-6">
+            {featuredRoute && featuredMetrics && (
+              <div className="glass-bronze rounded-2xl p-6 space-y-5">
+                <div className="flex items-start justify-between gap-3">
+                  <Link
+                    href={`/route/${featuredRoute.slug}`}
+                    className="group min-w-0"
+                  >
+                    <div className="flex items-center gap-2 text-xl font-semibold tracking-tight text-[#F6F1E9] group-hover:text-[#E6C999] transition-colors">
+                      <span>{featuredRoute.origin}</span>
+                      <ArrowRight className="h-4 w-4 text-[#E6C999]" />
+                      <span>{featuredRoute.destination}</span>
+                    </div>
+                    <div className="mt-1 text-xs text-[#A89C8E]">
+                      {featuredMetrics.currentBestInterval?.airlineName ?? "—"}
+                      {featuredMetrics.currentBestInterval?.flightNumbers
+                        ? ` · ${featuredMetrics.currentBestInterval.flightNumbers}`
+                        : ""}{" "}
+                      · Departing {formatDisplayDate(featuredRoute.departDate)}
+                    </div>
+                  </Link>
+
+                  <Link
+                    href={`/route/${featuredRoute.slug}`}
+                    className={`rounded-full border px-3 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                      (featuredRoute.alertSubscriberCount ?? 0) > 0
+                        ? "border-[#34D399]/25 bg-[#34D399]/12 text-[#34D399]"
+                        : "border-[#E8D6B3]/18 bg-[#221B15] text-[#E6C999] hover:border-[#E8D6B3]/35"
+                    }`}
+                  >
+                    {(featuredRoute.alertSubscriberCount ?? 0) > 0
+                      ? `Alert Active · ${featuredRoute.alertSubscriberCount} watching`
+                      : "Set Alert"}
+                  </Link>
+                </div>
+
+                {/* Big Ivory Fare + Verdict */}
+                {(() => {
+                  const v = computePriceVerdict(
+                    featuredMetrics.currentPriceInr,
+                    featuredRoute.slot5LowInr,
+                    featuredRoute.slot5HighInr
+                  );
+                  return (
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="text-4xl font-semibold tracking-tight tabular-nums text-[#F6F1E9]">
+                          {formatCompactInr(featuredMetrics.currentPriceInr)}
+                        </div>
+                        <div className="text-xs text-[#A89C8E] tabular-nums">
+                          Typical: {formatCompactInr(featuredRoute.slot5LowInr)}{" "}
+                          – {formatCompactInr(featuredRoute.slot5HighInr)}
+                        </div>
+                      </div>
+                      <VerdictPill label={v.label} tone={v.tone} />
+                    </div>
+                  );
+                })()}
+
+                {/* Luminous Champagne-Gold Step-Line Preview */}
+                <div className="pt-1">
+                  <GoldStepPreview intervals={featuredIntervals} />
+                </div>
+
+                <div className="pt-3 border-t border-[#E8D6B3]/[0.09] flex items-center justify-between text-xs">
+                  <span className="text-[#74685C]">
+                    {getAirportCityName(featuredRoute.origin)} to{" "}
+                    {getAirportCityName(featuredRoute.destination)}
+                  </span>
+                  <Link
+                    href={`/route/${featuredRoute.slug}`}
+                    className="font-medium text-[#E6C999] hover:text-[#F3E1BF] transition-colors"
+                  >
+                    Inspect full fare history →
+                  </Link>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Slim 3-Metric Glass Strip */}
-        <div className="glass-panel rounded-2xl grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08]">
-          <div className="px-5 py-4 flex items-center justify-between sm:block">
-            <div className="text-xs text-zinc-400">Tracked Routes</div>
-            <div className="sm:mt-1 font-mono text-lg font-semibold tabular-nums text-white">
-              {kpis.activeRoutes}{" "}
-              <span className="font-sans text-xs font-normal text-zinc-500">
-                active
-              </span>
-            </div>
+        {/* 3-Column Hero Sparkline Watchlist Strip */}
+        {watchlistRoutes.length > 0 && (
+          <div className="relative z-10 mt-8 grid grid-cols-1 md:grid-cols-3 gap-4">
+            {watchlistRoutes.map((route) => {
+              const m = metricsByRouteId.get(route.routeId);
+              if (!m) return null;
+              const ivs = intervalsByRouteId.get(route.routeId) ?? [];
+              const sparkColor =
+                m.pctVsTypical <= -3
+                  ? "#34D399"
+                  : m.pctVsTypical >= 15
+                    ? "#F07167"
+                    : "#E6C999";
+              const isSelected = featuredRoute?.routeId === route.routeId;
+
+              return (
+                <button
+                  key={route.routeId}
+                  type="button"
+                  onClick={() => setSelectedRouteId(route.routeId)}
+                  className={`text-left rounded-2xl bg-[#15100C]/90 border p-4 flex items-center justify-between gap-3 transition-colors ${
+                    isSelected
+                      ? "border-[#E6C999]/40"
+                      : "border-[#E8D6B3]/10 hover:border-[#E8D6B3]/28"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 text-sm font-semibold text-[#F6F1E9]">
+                      <span>{route.origin}</span>
+                      <ArrowRight className="h-3 w-3 text-[#E6C999]" />
+                      <span>{route.destination}</span>
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[#A89C8E] truncate">
+                      {getAirportCityName(route.origin)} to{" "}
+                      {getAirportCityName(route.destination)}
+                    </div>
+                  </div>
+
+                  <MicroSparkline intervals={ivs} color={sparkColor} />
+
+                  <div className="text-right shrink-0">
+                    <div className="text-sm font-semibold tabular-nums text-[#F6F1E9]">
+                      {formatCompactInr(m.currentPriceInr)}
+                    </div>
+                    <div className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-[#74685C]">
+                      <TrendChip pct={m.pctVsTypical} />
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
           </div>
-          <div className="px-5 py-4 flex items-center justify-between sm:block">
-            <div className="text-xs text-zinc-400">Lowest Active Fare</div>
-            <div className="sm:mt-1 flex items-baseline gap-2">
-              <span className="font-mono text-lg font-semibold tabular-nums text-emerald-400">
-                {kpis.lowestFare !== null
-                  ? formatCompactInr(kpis.lowestFare)
-                  : "—"}
-              </span>
-              <span className="font-mono text-xs text-zinc-500">
-                {kpis.lowestPair}
-              </span>
-            </div>
-          </div>
-          <div className="px-5 py-4 flex items-center justify-between sm:block">
-            <div className="text-xs text-zinc-400">Email Alerts</div>
-            <div className="sm:mt-1 font-mono text-lg font-semibold tabular-nums text-white">
-              {kpis.activeSubscribers}{" "}
-              <span className="font-sans text-xs font-normal text-zinc-500">
-                active {kpis.activeSubscribers === 1 ? "subscriber" : "subscribers"}
-              </span>
-            </div>
-          </div>
-        </div>
+        )}
       </section>
 
-      {/* Unified Search & Flight Lookup Bar */}
-      <section className="space-y-3">
-        <div className="glass-panel rounded-2xl p-2.5 flex flex-col md:flex-row items-stretch md:items-center gap-2.5">
-          {/* Left: Filter tracked routes */}
-          <div className="relative flex-1 min-w-0">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-zinc-500" />
+      {/* Subtle Champagne Section Divider */}
+      <div className="h-px w-full bg-gradient-to-r from-transparent via-[#E8D6B3]/18 to-transparent" />
+
+      {/* ALL TRACKED CORRIDORS TABLE */}
+      <section className="glass-panel rounded-2xl overflow-hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 border-b border-[#E8D6B3]/[0.09]">
+          <div>
+            <h2 className="font-editorial text-xl font-semibold text-[#F6F1E9]">
+              All Tracked Corridors
+            </h2>
+            <p className="text-xs text-[#A89C8E]">
+              Click any route for full fare history and email drop alerts.
+            </p>
+          </div>
+
+          <div className="relative w-full sm:w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#74685C]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter by city or IATA (e.g. Ranchi, DEL, DXB)..."
-              aria-label="Filter tracked routes"
-              className="w-full h-10 rounded-xl bg-transparent pl-10 pr-8 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:bg-white/[0.03] transition-colors"
+              placeholder="Filter city or code..."
+              aria-label="Filter tracked corridors"
+              className="glass-input h-9 w-full rounded-full pl-9 pr-8 text-xs"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
                 aria-label="Clear filter"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#74685C] hover:text-[#F6F1E9]"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
-
-          <div className="hidden md:block h-6 w-px bg-white/[0.08]" />
-
-          {/* Right: Quick flight lookup */}
-          <form
-            onSubmit={handleLookup}
-            className="flex items-center gap-2 md:w-[330px] shrink-0"
-          >
-            <div className="relative flex-1 min-w-0">
-              <Plane className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#00B8EE]" />
-              <input
-                type="text"
-                value={flightCode}
-                onChange={(e) => setFlightCode(e.target.value)}
-                placeholder="Flight # (e.g. EK501)"
-                aria-label="Look up flight number"
-                className="w-full h-10 rounded-xl bg-[#070A10] border border-white/[0.08] pl-9 pr-7 text-xs font-mono uppercase tracking-wider text-white placeholder:font-sans placeholder:normal-case placeholder:tracking-normal placeholder:text-zinc-500 focus:outline-none focus:border-[#00B8EE]/60"
-              />
-              {(flightCode || lookupResult || lookupError) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFlightCode("");
-                    setLookupResult(null);
-                    setLookupError(null);
-                  }}
-                  aria-label="Clear flight lookup"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-white"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-            <button
-              type="submit"
-              disabled={lookupLoading}
-              className="inline-flex items-center justify-center gap-1.5 h-10 rounded-full border border-white/[0.12] bg-white/[0.06] hover:bg-white/[0.12] px-4 text-xs font-medium text-white disabled:opacity-60 transition-colors shrink-0"
-            >
-              {lookupLoading ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00B8EE]" />
-              ) : (
-                "Lookup"
-              )}
-            </button>
-          </form>
-        </div>
-
-        {lookupError && (
-          <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
-            {lookupError}
-          </div>
-        )}
-
-        {lookupResult?.origin && lookupResult?.destination && (
-          <div className="glass-panel rounded-2xl px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="rounded-full border border-[#00B8EE]/30 bg-[#00B8EE]/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#00CFEB]">
-                  {lookupResult.flight?.callsignIata ??
-                    lookupResult.flight?.callsign ??
-                    lookupResult.query}
-                </span>
-                <span className="font-medium text-white">
-                  {lookupResult.airline?.name ?? "Airline"}
-                </span>
-                <span className="text-zinc-600">·</span>
-                <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-white">
-                  {lookupResult.origin.iata}
-                  <ArrowRight className="h-3 w-3 text-zinc-500" />
-                  {lookupResult.destination.iata}
-                </span>
-              </div>
-              <p className="mt-1 text-xs text-zinc-400">
-                {lookupResult.origin.city ??
-                  getAirportCityName(lookupResult.origin.iata)}{" "}
-                to{" "}
-                {lookupResult.destination.city ??
-                  getAirportCityName(lookupResult.destination.iata)}
-              </p>
-            </div>
-
-            {primaryMatch ? (
-              <button
-                type="button"
-                onClick={() => {
-                  const found =
-                    routes.find((r) => r.routeId === primaryMatch.routeId) ??
-                    routes.find(
-                      (r) =>
-                        r.origin === primaryMatch.origin &&
-                        r.destination === primaryMatch.destination
-                    );
-                  if (found) router.push(`/route/${found.slug}`);
-                }}
-                className="inline-flex items-center gap-2 h-9 rounded-full bg-[#00B8EE] hover:bg-[#19C7FA] px-4 text-xs font-semibold text-[#041016] transition-colors shrink-0"
-              >
-                {primaryMatch.currentPriceInr !== null && (
-                  <span className="font-mono">
-                    {formatCompactInr(primaryMatch.currentPriceInr)}
-                  </span>
-                )}
-                <span>View Route →</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() =>
-                  openAddModal({
-                    origin: lookupResult.origin!.iata,
-                    destination: lookupResult.destination!.iata,
-                  })
-                }
-                className="inline-flex items-center gap-1.5 h-9 rounded-full bg-[#00B8EE] hover:bg-[#19C7FA] px-4 text-xs font-semibold text-[#041016] transition-colors shrink-0"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Track Route
-              </button>
-            )}
-          </div>
-        )}
-      </section>
-
-      {/* Sleek OPZDesk Routes Table Card */}
-      <section className="rounded-2xl bg-[#0A0E15]/90 border border-white/[0.08] overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.07]">
-          <h2 className="text-sm font-semibold text-white">Watched Routes</h2>
-          <span className="text-xs tabular-nums text-zinc-500">
-            {filteredRoutes.length}{" "}
-            {filteredRoutes.length === 1 ? "route" : "routes"}
-          </span>
         </div>
 
         {/* Desktop Table */}
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse min-w-[820px]">
             <thead>
-              <tr className="border-b border-white/[0.06] bg-white/[0.015] text-[11px] font-medium text-zinc-500">
+              <tr className="border-b border-[#E8D6B3]/[0.08] bg-[#19130E]/60 text-[11px] font-medium text-[#A89C8E]">
                 <th className="py-3 pl-5 pr-3">Route</th>
                 <th className="py-3 px-3">Departure</th>
                 <th className="py-3 px-3 text-right">Current Fare</th>
@@ -466,12 +702,12 @@ export default function HomePage() {
                 <th className="py-3 pl-3 pr-5 text-right">Alerts</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.06] text-xs">
+            <tbody className="divide-y divide-[#E8D6B3]/[0.07] text-xs">
               {filteredRoutes.length === 0 ? (
                 <tr>
                   <td
                     colSpan={6}
-                    className="py-14 px-5 text-center text-zinc-400"
+                    className="py-14 px-5 text-center text-[#A89C8E]"
                   >
                     No routes match your search.
                   </td>
@@ -512,33 +748,27 @@ export default function HomePage() {
                     <tr
                       key={route.routeId}
                       onClick={() => router.push(`/route/${route.slug}`)}
-                      className="group cursor-pointer hover:bg-white/[0.03] transition-colors"
+                      className="group cursor-pointer hover:bg-[#1E1712] transition-colors"
                     >
-                      {/* Route */}
                       <td className="py-4 pl-5 pr-3">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-sm font-semibold text-white">
-                            {route.origin}
-                          </span>
-                          <ArrowRight className="h-3.5 w-3.5 text-zinc-500" />
-                          <span className="font-mono text-sm font-semibold text-white">
-                            {route.destination}
-                          </span>
+                        <div className="flex items-center gap-2 text-sm font-semibold text-[#F6F1E9]">
+                          <span>{route.origin}</span>
+                          <ArrowRight className="h-3.5 w-3.5 text-[#E6C999]" />
+                          <span>{route.destination}</span>
                         </div>
-                        <div className="mt-1 text-[11px] text-zinc-400">
+                        <div className="mt-1 text-[11px] text-[#A89C8E]">
                           {originCity} to {destCity} ·{" "}
                           {formatStopsLabel(route.stopsBucket)}
                         </div>
                       </td>
 
-                      {/* Departure */}
                       <td className="py-4 px-3 whitespace-nowrap">
-                        <div className="font-mono text-xs tabular-nums text-zinc-200">
+                        <div className="text-xs tabular-nums text-[#F6F1E9]">
                           {formatDisplayDate(route.departDate)}
                         </div>
-                        <div className="mt-1 text-[11px] text-zinc-500">
+                        <div className="mt-1 text-[11px] text-[#74685C]">
                           {countdown.isPast ? (
-                            <span className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[10px] text-zinc-400">
+                            <span className="rounded-full bg-[#221B15] px-2 py-0.5 text-[10px] text-[#A89C8E]">
                               Departed
                             </span>
                           ) : (
@@ -547,63 +777,58 @@ export default function HomePage() {
                         </div>
                       </td>
 
-                      {/* Current Fare */}
                       <td className="py-4 px-3 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-2">
                           <TrendChip pct={metrics.pctVsTypical} />
-                          <span className="font-mono text-sm font-semibold tabular-nums text-white">
+                          <span className="text-sm font-semibold tabular-nums text-[#F6F1E9]">
                             {formatCompactInr(metrics.currentPriceInr)}
                           </span>
                         </div>
-                        <div className="mt-1 text-[11px] text-zinc-500">
-                          {best?.airlineName ?? "—"}{" "}
-                          {best?.airlineCode ?? ""}
+                        <div className="mt-1 text-[11px] text-[#74685C]">
+                          {best?.airlineName ?? "—"} {best?.airlineCode ?? ""}
                         </div>
                       </td>
 
-                      {/* Historical Range */}
                       <td className="py-4 px-5 min-w-[210px]">
                         {hasRange ? (
                           <div>
-                            <div className="relative h-1 w-full rounded-full bg-white/[0.1]">
-                              <div className="h-full w-full rounded-full bg-gradient-to-r from-emerald-400/60 via-[#00B8EE]/50 to-rose-400/60" />
+                            <div className="relative h-1 w-full rounded-full bg-[#2B221A]">
+                              <div className="h-full w-full rounded-full bg-gradient-to-r from-[#34D399]/60 via-[#E6C999]/60 to-[#F07167]/60" />
                               <span
-                                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-2.5 w-2.5 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.65)] ring-2 ring-[#0A0E15]"
+                                className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-2.5 w-2.5 rounded-full bg-[#F6F1E9] shadow-[0_0_8px_rgba(230,201,153,0.65)] ring-2 ring-[#15100C]"
                                 style={{ left: `${markerPct}%` }}
                               />
                             </div>
-                            <div className="mt-2 flex items-center justify-between font-mono text-[10px] tabular-nums text-zinc-400">
+                            <div className="mt-2 flex items-center justify-between text-[10px] tabular-nums text-[#A89C8E]">
                               <span>Low {formatCompactInr(low)}</span>
                               <span>High {formatCompactInr(high)}</span>
                             </div>
                           </div>
                         ) : (
                           <div>
-                            <span className="inline-flex items-center rounded-full border border-white/[0.08] bg-white/[0.04] px-2.5 py-0.5 text-[10px] font-medium text-zinc-300 tabular-nums">
+                            <span className="inline-flex items-center rounded-full border border-[#E8D6B3]/[0.12] bg-[#221B15] px-2.5 py-0.5 text-[10px] font-medium text-[#E6C999] tabular-nums">
                               Baseline recorded · {formatCompactInr(low)}
                             </span>
-                            <div className="mt-1 text-[10px] text-zinc-500">
+                            <div className="mt-1 text-[10px] text-[#74685C]">
                               Waiting for next price change
                             </div>
                           </div>
                         )}
                       </td>
 
-                      {/* Verdict */}
                       <td className="py-4 px-3 whitespace-nowrap">
                         <VerdictPill label={verdict.label} tone={verdict.tone} />
                       </td>
 
-                      {/* Alerts / View */}
                       <td className="py-4 pl-3 pr-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-3">
                           {subs > 0 && (
-                            <span className="inline-flex items-center gap-1 text-[11px] tabular-nums text-zinc-400">
-                              <Bell className="h-3.5 w-3.5 text-[#00B8EE]" />
+                            <span className="inline-flex items-center gap-1 text-[11px] tabular-nums text-[#A89C8E]">
+                              <Bell className="h-3.5 w-3.5 text-[#E6C999]" />
                               {subs}
                             </span>
                           )}
-                          <ArrowRight className="h-4 w-4 text-zinc-600 group-hover:text-[#00B8EE] group-hover:translate-x-0.5 transition-all" />
+                          <ArrowRight className="h-4 w-4 text-[#74685C] group-hover:text-[#E6C999] group-hover:translate-x-0.5 transition-all" />
                         </div>
                       </td>
                     </tr>
@@ -615,73 +840,208 @@ export default function HomePage() {
         </div>
 
         {/* Mobile Cards */}
-        <div className="md:hidden divide-y divide-white/[0.06]">
-          {filteredRoutes.length === 0 ? (
-            <p className="py-10 px-5 text-center text-xs text-zinc-400">
-              No routes match your search.
-            </p>
-          ) : (
-            filteredRoutes.map((route) => {
-              const metrics = metricsByRouteId.get(route.routeId);
-              if (!metrics) return null;
-              const originCity = getAirportCityName(route.origin);
-              const destCity = getAirportCityName(route.destination);
-              const countdown = formatDepartureCountdown(route.departDate);
-              const verdict = computePriceVerdict(
-                metrics.currentPriceInr,
-                route.slot5LowInr,
-                route.slot5HighInr
-              );
-              const subs = route.alertSubscriberCount ?? 0;
+        <div className="md:hidden divide-y divide-[#E8D6B3]/[0.07]">
+          {filteredRoutes.map((route) => {
+            const metrics = metricsByRouteId.get(route.routeId);
+            if (!metrics) return null;
+            const originCity = getAirportCityName(route.origin);
+            const destCity = getAirportCityName(route.destination);
+            const countdown = formatDepartureCountdown(route.departDate);
+            const verdict = computePriceVerdict(
+              metrics.currentPriceInr,
+              route.slot5LowInr,
+              route.slot5HighInr
+            );
+            const subs = route.alertSubscriberCount ?? 0;
 
-              return (
-                <button
-                  key={route.routeId}
-                  type="button"
-                  onClick={() => router.push(`/route/${route.slug}`)}
-                  className="w-full text-left p-4 hover:bg-white/[0.03] transition-colors space-y-2"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-1.5 font-mono text-sm font-semibold text-white">
-                        <span>{route.origin}</span>
-                        <ArrowRight className="h-3.5 w-3.5 text-zinc-500" />
-                        <span>{route.destination}</span>
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-zinc-400">
-                        {originCity} to {destCity} · {countdown.label}
-                      </div>
+            return (
+              <button
+                key={route.routeId}
+                type="button"
+                onClick={() => router.push(`/route/${route.slug}`)}
+                className="w-full text-left p-4 hover:bg-[#1E1712] transition-colors space-y-2"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-1.5 text-sm font-semibold text-[#F6F1E9]">
+                      <span>{route.origin}</span>
+                      <ArrowRight className="h-3.5 w-3.5 text-[#E6C999]" />
+                      <span>{route.destination}</span>
                     </div>
-                    <div className="text-right">
-                      <div className="font-mono text-base font-semibold tabular-nums text-white">
-                        {formatCompactInr(metrics.currentPriceInr)}
-                      </div>
-                      <TrendChip pct={metrics.pctVsTypical} />
+                    <div className="mt-0.5 text-[11px] text-[#A89C8E]">
+                      {originCity} to {destCity} · {countdown.label}
                     </div>
                   </div>
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="text-zinc-500">
-                      {formatDisplayDate(route.departDate)} ·{" "}
-                      {formatStopsLabel(route.stopsBucket)}
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {subs > 0 && (
-                        <span className="inline-flex items-center gap-1 text-zinc-400">
-                          <Bell className="h-3 w-3 text-[#00B8EE]" />
-                          {subs}
-                        </span>
-                      )}
-                      <VerdictPill label={verdict.label} tone={verdict.tone} />
+                  <div className="text-right">
+                    <div className="text-base font-semibold tabular-nums text-[#F6F1E9]">
+                      {formatCompactInr(metrics.currentPriceInr)}
                     </div>
+                    <TrendChip pct={metrics.pctVsTypical} />
                   </div>
-                </button>
-              );
-            })
-          )}
+                </div>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[#74685C]">
+                    {formatDisplayDate(route.departDate)} ·{" "}
+                    {formatStopsLabel(route.stopsBucket)}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {subs > 0 && (
+                      <span className="inline-flex items-center gap-1 text-[#A89C8E]">
+                        <Bell className="h-3 w-3 text-[#E6C999]" />
+                        {subs}
+                      </span>
+                    )}
+                    <VerdictPill label={verdict.label} tone={verdict.tone} />
+                  </div>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </section>
 
-      {/* Collapsed-by-default Activity Accordion */}
+      {/* FLIGHT NUMBER LOOKUP SECTION */}
+      <section
+        id="flight-lookup"
+        className="scroll-mt-24 glass-panel rounded-2xl p-5 space-y-4"
+      >
+        <form
+          onSubmit={handleLookup}
+          className="flex flex-col sm:flex-row sm:items-center gap-3"
+        >
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E8D6B3]/15 bg-[#221B15] text-[#E6C999]">
+              <Plane className="h-4 w-4" />
+            </div>
+            <div>
+              <label
+                htmlFor="flight-lookup-input"
+                className="block text-sm font-semibold text-[#F6F1E9]"
+              >
+                Flight Number Lookup
+              </label>
+              <span className="text-[11px] text-[#A89C8E]">
+                Resolve any airline callsign into a tracked route
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 sm:ml-auto w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#74685C]" />
+              <input
+                id="flight-lookup-input"
+                type="text"
+                value={flightCode}
+                onChange={(e) => setFlightCode(e.target.value)}
+                placeholder="e.g. EK501, 6E320, AI101"
+                className="glass-input h-10 w-full rounded-full pl-9 pr-8 text-xs uppercase tracking-wider placeholder:normal-case placeholder:tracking-normal"
+              />
+              {(flightCode || lookupResult || lookupError) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFlightCode("");
+                    setLookupResult(null);
+                    setLookupError(null);
+                  }}
+                  aria-label="Clear flight lookup"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#74685C] hover:text-[#F6F1E9]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <button
+              type="submit"
+              disabled={lookupLoading}
+              className="btn-champagne inline-flex items-center justify-center gap-1.5 h-10 rounded-full px-5 text-xs font-semibold disabled:opacity-60 shrink-0"
+            >
+              {lookupLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                "Lookup"
+              )}
+            </button>
+          </div>
+        </form>
+
+        {lookupError && (
+          <div className="rounded-xl border border-[#F07167]/25 bg-[#F07167]/12 px-4 py-2.5 text-xs text-[#F07167]">
+            {lookupError}
+          </div>
+        )}
+
+        {lookupResult?.origin && lookupResult?.destination && (
+          <div className="rounded-xl border border-[#E8D6B3]/14 bg-[#110D0A] px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="rounded-full border border-[#E8D6B3]/20 bg-[#221B15] px-2.5 py-0.5 text-[11px] font-semibold text-[#E6C999]">
+                  {lookupResult.flight?.callsignIata ??
+                    lookupResult.flight?.callsign ??
+                    lookupResult.query}
+                </span>
+                <span className="font-medium text-[#F6F1E9]">
+                  {lookupResult.airline?.name ?? "Airline"}
+                </span>
+                <span className="text-[#74685C]">·</span>
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[#F6F1E9]">
+                  {lookupResult.origin.iata}
+                  <ArrowRight className="h-3 w-3 text-[#E6C999]" />
+                  {lookupResult.destination.iata}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-[#A89C8E]">
+                {lookupResult.origin.city ??
+                  getAirportCityName(lookupResult.origin.iata)}{" "}
+                to{" "}
+                {lookupResult.destination.city ??
+                  getAirportCityName(lookupResult.destination.iata)}
+              </p>
+            </div>
+
+            {primaryMatch ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const found =
+                    routes.find((r) => r.routeId === primaryMatch.routeId) ??
+                    routes.find(
+                      (r) =>
+                        r.origin === primaryMatch.origin &&
+                        r.destination === primaryMatch.destination
+                    );
+                  if (found) router.push(`/route/${found.slug}`);
+                }}
+                className="btn-champagne inline-flex items-center gap-2 h-9 rounded-full px-4 text-xs font-semibold shrink-0"
+              >
+                {primaryMatch.currentPriceInr !== null && (
+                  <span className="tabular-nums">
+                    {formatCompactInr(primaryMatch.currentPriceInr)}
+                  </span>
+                )}
+                <span>View Route →</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  openAddModal({
+                    origin: lookupResult.origin!.iata,
+                    destination: lookupResult.destination!.iata,
+                  })
+                }
+                className="btn-champagne inline-flex items-center gap-1.5 h-9 rounded-full px-4 text-xs font-semibold shrink-0"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Track Route
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Collapsed-by-default Activity & System Status Accordion */}
       <ActivityAccordion
         recentPolls={health?.recentPolls ?? []}
         onRefreshHealth={() => void loadHealth()}

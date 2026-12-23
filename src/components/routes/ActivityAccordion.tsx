@@ -12,7 +12,6 @@ interface AlertLogItem {
   slug: string | null;
   triggerType: string;
   priceInr: number | null;
-  recipientEmail: string | null;
   status: string;
   sentAt: string;
 }
@@ -81,40 +80,40 @@ export function ActivityAccordion({
   }, [expanded, loadAlerts]);
 
   return (
-    <section className="glass-panel rounded-xl overflow-hidden">
+    <section className="glass-panel rounded-2xl overflow-hidden">
       <button
         type="button"
         onClick={() => setExpanded((prev) => !prev)}
-        className="w-full flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 text-left hover:bg-white/[0.02] transition-colors"
+        className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-[#1B1510] transition-colors"
       >
-        <div className="flex items-center gap-2.5">
-          <span className="text-xs font-medium text-[#F5F7FA]">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="text-xs font-semibold text-[#F6F1E9]">
             Activity &amp; System Status
           </span>
-          <span className="text-[11px] text-[#8A94A6]">
+          <span className="text-[11px] text-[#A89C8E]">
             Recent fare checks and sent email alerts
           </span>
         </div>
         {expanded ? (
-          <ChevronUp className="h-4 w-4 text-[#8A94A6]" />
+          <ChevronUp className="h-4 w-4 text-[#A89C8E]" />
         ) : (
-          <ChevronDown className="h-4 w-4 text-[#8A94A6]" />
+          <ChevronDown className="h-4 w-4 text-[#A89C8E]" />
         )}
       </button>
 
       {expanded && (
-        <div className="border-t border-white/[0.07] p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div className="border-t border-[#E8D6B3]/[0.09] p-5 grid grid-cols-1 lg:grid-cols-2 gap-5">
           {/* Recent Checks */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold text-[#F5F7FA]">
+              <h3 className="text-xs font-semibold text-[#E6C999]">
                 Recent Fare Checks
               </h3>
               <button
                 type="button"
                 onClick={onRefreshHealth}
                 disabled={healthLoading}
-                className="inline-flex items-center gap-1 text-[11px] text-[#8A94A6] hover:text-[#F5F7FA] disabled:opacity-50"
+                className="inline-flex items-center gap-1 text-[11px] text-[#A89C8E] hover:text-[#F6F1E9] disabled:opacity-50"
               >
                 <RefreshCw
                   className={`h-3 w-3 ${healthLoading ? "animate-spin" : ""}`}
@@ -122,9 +121,9 @@ export function ActivityAccordion({
                 Refresh
               </button>
             </div>
-            <div className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.07] bg-[#0A0D14]">
+            <div className="divide-y divide-[#E8D6B3]/[0.08] rounded-xl border border-[#E8D6B3]/[0.09] bg-[#110D0A]">
               {recentPolls.length === 0 ? (
-                <p className="px-3 py-4 text-xs text-[#8A94A6]">
+                <p className="px-3.5 py-4 text-xs text-[#A89C8E]">
                   No recent checks available.
                 </p>
               ) : (
@@ -133,22 +132,22 @@ export function ActivityAccordion({
                   return (
                     <div
                       key={`${poll.route}-${poll.polledAt}-${idx}`}
-                      className="flex items-center justify-between gap-3 px-3 py-2.5 text-xs"
+                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span
                           className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                            ok ? "bg-[#10B981]" : "bg-amber-400"
+                            ok ? "bg-[#34D399]" : "bg-[#E6C999]"
                           }`}
                         />
-                        <span className="font-mono font-medium text-[#F5F7FA]">
+                        <span className="font-semibold text-[#F6F1E9] tabular-nums">
                           {poll.route.replace("->", " → ")}
                         </span>
-                        <span className="text-[11px] text-[#8A94A6]">
+                        <span className="text-[11px] text-[#A89C8E]">
                           {ok ? "Checked" : "Retrying"}
                         </span>
                       </div>
-                      <span className="text-[11px] tabular-nums text-[#8A94A6] shrink-0">
+                      <span className="text-[11px] tabular-nums text-[#74685C] shrink-0">
                         {formatIstDateTime12h(poll.polledAt)}
                       </span>
                     </div>
@@ -161,14 +160,14 @@ export function ActivityAccordion({
           {/* Recent Alerts */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-semibold text-[#F5F7FA]">
+              <h3 className="text-xs font-semibold text-[#E6C999]">
                 Recent Email Alerts
               </h3>
               <button
                 type="button"
                 onClick={() => void loadAlerts()}
                 disabled={alertsLoading}
-                className="inline-flex items-center gap-1 text-[11px] text-[#8A94A6] hover:text-[#F5F7FA] disabled:opacity-50"
+                className="inline-flex items-center gap-1 text-[11px] text-[#A89C8E] hover:text-[#F6F1E9] disabled:opacity-50"
               >
                 <RefreshCw
                   className={`h-3 w-3 ${alertsLoading ? "animate-spin" : ""}`}
@@ -176,9 +175,9 @@ export function ActivityAccordion({
                 Refresh
               </button>
             </div>
-            <div className="divide-y divide-white/[0.06] rounded-lg border border-white/[0.07] bg-[#0A0D14]">
+            <div className="divide-y divide-[#E8D6B3]/[0.08] rounded-xl border border-[#E8D6B3]/[0.09] bg-[#110D0A]">
               {alerts.length === 0 ? (
-                <p className="px-3 py-4 text-xs text-[#8A94A6]">
+                <p className="px-3.5 py-4 text-xs text-[#A89C8E]">
                   No email alerts sent yet.
                 </p>
               ) : (
@@ -187,45 +186,45 @@ export function ActivityAccordion({
                   return (
                     <div
                       key={alert.id}
-                      className="flex items-center justify-between gap-3 px-3 py-2.5 text-xs"
+                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span
-                          className={`rounded px-1.5 py-0.5 text-[10px] font-medium shrink-0 ${
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-medium shrink-0 ${
                             isSent
-                              ? "bg-emerald-500/12 text-emerald-300"
-                              : "bg-white/[0.06] text-[#8A94A6]"
+                              ? "bg-[#34D399]/12 text-[#34D399]"
+                              : "bg-[#221B15] text-[#A89C8E]"
                           }`}
                         >
                           {triggerLabel(alert.triggerType)}
                         </span>
-                        <span className="truncate text-[#F5F7FA]">
+                        <span className="truncate text-[#F6F1E9]">
                           {alert.origin && alert.destination ? (
                             alert.slug ? (
                               <Link
                                 href={`/route/${alert.slug}`}
-                                className="font-mono hover:text-[#00CFEB]"
+                                className="font-semibold hover:text-[#E6C999]"
                               >
                                 {alert.origin} → {alert.destination}
                               </Link>
                             ) : (
-                              <span className="font-mono">
+                              <span className="font-semibold">
                                 {alert.origin} → {alert.destination}
                               </span>
                             )
                           ) : (
-                            <span className="text-[#8A94A6]">
+                            <span className="text-[#A89C8E]">
                               Email notifications ready
                             </span>
                           )}
                         </span>
                         {alert.priceInr !== null && (
-                          <span className="font-mono tabular-nums text-[#8A94A6]">
+                          <span className="tabular-nums text-[#A89C8E]">
                             {formatCompactInr(alert.priceInr)}
                           </span>
                         )}
                       </div>
-                      <span className="text-[11px] tabular-nums text-[#8A94A6] shrink-0">
+                      <span className="text-[11px] tabular-nums text-[#74685C] shrink-0">
                         {formatIstDateTime12h(alert.sentAt)}
                       </span>
                     </div>

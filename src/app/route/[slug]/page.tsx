@@ -52,7 +52,6 @@ export default function RouteDetailPage() {
   );
   const metrics = route ? metricsByRouteId.get(route.routeId) : undefined;
 
-  // Group intervals by rounded minute, pick cheapest per group, mark ONLY ONE Current row
   const historyRows = useMemo<DeduplicatedHistoryRow[]>(() => {
     const groups = new Map<string, PriceInterval[]>();
     for (const iv of intervals) {
@@ -62,7 +61,11 @@ export default function RouteDetailPage() {
       else groups.set(key, [iv]);
     }
 
-    const picked: Array<{ iv: PriceInterval; flightCount: number; hasActive: boolean }> = [];
+    const picked: Array<{
+      iv: PriceInterval;
+      flightCount: number;
+      hasActive: boolean;
+    }> = [];
     for (const list of groups.values()) {
       let cheapest = list[0];
       let hasActive = false;
@@ -104,14 +107,16 @@ export default function RouteDetailPage() {
   if (!route || !metrics) {
     return (
       <div className="glass-panel rounded-2xl p-10 text-center space-y-4">
-        <h1 className="text-lg font-semibold text-white">Route not found</h1>
-        <p className="text-xs text-zinc-400">
+        <h1 className="font-editorial text-2xl font-semibold text-[#F6F1E9]">
+          Route not found
+        </h1>
+        <p className="text-xs text-[#A89C8E]">
           We couldn&apos;t find a tracked route matching{" "}
-          <span className="font-mono text-white">{slug}</span>.
+          <span className="text-[#E6C999]">{slug}</span>.
         </p>
         <Link
           href="/"
-          className="inline-flex items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.05] px-4 py-2 text-xs font-medium text-white hover:bg-white/[0.1] transition-colors"
+          className="inline-flex items-center gap-2 rounded-full border border-[#E8D6B3]/18 bg-[#221B15] px-4 py-2 text-xs font-medium text-[#F6F1E9] hover:border-[#E8D6B3]/35 transition-colors"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           All Routes
@@ -153,18 +158,18 @@ export default function RouteDetailPage() {
 
   const verdictColorClass =
     verdict.tone === "emerald"
-      ? "text-emerald-400"
+      ? "text-[#34D399]"
       : verdict.tone === "rose"
-        ? "text-rose-400"
-        : "text-white";
+        ? "text-[#F07167]"
+        : "text-[#E6C999]";
 
   return (
     <div className="space-y-7">
-      {/* Crisp Top Header */}
+      {/* Crisp Editorial Header */}
       <header className="space-y-3">
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-white transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs text-[#A89C8E] hover:text-[#F6F1E9] transition-colors"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           All Routes
@@ -173,16 +178,16 @@ export default function RouteDetailPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="flex items-center gap-2 font-mono text-3xl font-semibold tracking-tight text-white">
+              <h1 className="font-editorial flex items-center gap-2.5 text-4xl font-semibold tracking-tight text-[#F6F1E9]">
                 <span>{route.origin}</span>
-                <ArrowRight className="h-5 w-5 text-[#00B8EE]" />
+                <ArrowRight className="h-5 w-5 text-[#E6C999]" />
                 <span>{route.destination}</span>
               </h1>
-              <span className="rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
+              <span className="rounded-full border border-[#E8D6B3]/[0.14] bg-[#221B15] px-3 py-0.5 text-[11px] font-medium text-[#E6C999]">
                 {formatStopsLabel(route.stopsBucket)} · {cabinLabel}
               </span>
             </div>
-            <p className="text-sm text-zinc-400">
+            <p className="text-sm text-[#A89C8E]">
               {originCity} to {destCity} · Departs{" "}
               {formatDisplayDate(route.departDate)}
             </p>
@@ -192,7 +197,7 @@ export default function RouteDetailPage() {
             href={googleFlightsUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center justify-center gap-2 self-start sm:self-auto h-10 rounded-full bg-[#00B8EE] hover:bg-[#19C7FA] px-5 text-xs font-semibold text-[#041016] shadow-[0_0_24px_rgba(0,184,238,0.22)] transition-colors shrink-0"
+            className="btn-champagne inline-flex items-center justify-center gap-2 self-start sm:self-auto h-10 rounded-full px-5 text-xs font-semibold shrink-0"
           >
             Book on Google Flights
             <ExternalLink className="h-3.5 w-3.5" />
@@ -201,13 +206,13 @@ export default function RouteDetailPage() {
       </header>
 
       {/* Clean 4-Column Stat Strip */}
-      <section className="glass-panel rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.08]">
+      <section className="glass-panel rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E8D6B3]/[0.09]">
         <div className="p-5 space-y-1.5">
-          <div className="text-xs text-zinc-400">Current Fare</div>
-          <div className="font-mono text-2xl font-semibold tabular-nums text-white">
+          <div className="text-xs text-[#A89C8E]">Current Fare</div>
+          <div className="text-2xl font-semibold tabular-nums text-[#F6F1E9]">
             {formatCompactInr(metrics.currentPriceInr)}
           </div>
-          <div className="text-[11px] text-zinc-500">
+          <div className="text-[11px] text-[#74685C]">
             {best?.airlineName ?? "—"}
             {best?.flightNumbers ? ` ${best.flightNumbers}` : ""}
             {route.lastCheckedAt
@@ -217,22 +222,22 @@ export default function RouteDetailPage() {
         </div>
 
         <div className="p-5 space-y-1.5">
-          <div className="text-xs text-zinc-400">Typical Range</div>
-          <div className="font-mono text-xl font-semibold tabular-nums text-white">
+          <div className="text-xs text-[#A89C8E]">Typical Range</div>
+          <div className="text-xl font-semibold tabular-nums text-[#F6F1E9]">
             {formatCompactInr(route.slot5LowInr)} –{" "}
             {formatCompactInr(route.slot5HighInr)}
           </div>
-          <div className="text-[11px] text-zinc-500">
+          <div className="text-[11px] text-[#74685C]">
             Average {formatCompactInr(route.slot5TypicalInr)}
           </div>
         </div>
 
         <div className="p-5 space-y-1.5">
-          <div className="text-xs text-zinc-400">All-Time Low</div>
-          <div className="font-mono text-2xl font-semibold tabular-nums text-emerald-400">
+          <div className="text-xs text-[#A89C8E]">All-Time Low</div>
+          <div className="text-2xl font-semibold tabular-nums text-[#34D399]">
             {lowPrice !== null ? formatCompactInr(lowPrice) : "—"}
           </div>
-          <div className="text-[11px] text-zinc-500 tabular-nums">
+          <div className="text-[11px] text-[#74685C] tabular-nums">
             {lowAt ? formatIstDateTime12h(lowAt).split(",")[0] : "—"}
             {highPrice !== null
               ? ` · High ${formatCompactInr(highPrice)}`
@@ -241,13 +246,13 @@ export default function RouteDetailPage() {
         </div>
 
         <div className="p-5 space-y-1.5">
-          <div className="text-xs text-zinc-400">Price Verdict</div>
+          <div className="text-xs text-[#A89C8E]">Price Verdict</div>
           <div
-            className={`text-2xl font-semibold tracking-tight ${verdictColorClass}`}
+            className={`font-editorial text-2xl font-semibold ${verdictColorClass}`}
           >
             {verdict.label}
           </div>
-          <div className="text-[11px] text-zinc-500 leading-snug">
+          <div className="text-[11px] text-[#74685C] leading-snug">
             {verdict.advice}
           </div>
         </div>
@@ -255,10 +260,12 @@ export default function RouteDetailPage() {
 
       {/* 2-Column Main Grid */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <div className="lg:col-span-8 rounded-2xl bg-[#0A0E15] border border-white/[0.08] p-5 flex flex-col">
+        <div className="lg:col-span-8 glass-panel rounded-2xl p-5 flex flex-col">
           <div className="mb-3">
-            <h2 className="text-sm font-semibold text-white">Price History</h2>
-            <p className="text-xs text-zinc-400">
+            <h2 className="font-editorial text-xl font-semibold text-[#F6F1E9]">
+              Price History
+            </h2>
+            <p className="text-xs text-[#A89C8E]">
               Tracked fare changes over time in INR
             </p>
           </div>
@@ -283,18 +290,18 @@ export default function RouteDetailPage() {
       </section>
 
       {/* Deduplicated Price History Log */}
-      <section className="rounded-2xl bg-[#0A0E15] border border-white/[0.08] overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.07]">
+      <section className="glass-panel rounded-2xl overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-[#E8D6B3]/[0.09]">
           <div>
-            <h2 className="text-sm font-semibold text-white">
+            <h2 className="font-editorial text-xl font-semibold text-[#F6F1E9]">
               Price History Log
             </h2>
-            <p className="text-xs text-zinc-400">
+            <p className="text-xs text-[#A89C8E]">
               Cheapest fare snapshot recorded at each check for {route.origin} →{" "}
               {route.destination}
             </p>
           </div>
-          <span className="text-xs tabular-nums text-zinc-500">
+          <span className="text-xs tabular-nums text-[#74685C]">
             {historyRows.length}{" "}
             {historyRows.length === 1 ? "snapshot" : "snapshots"}
           </span>
@@ -303,7 +310,7 @@ export default function RouteDetailPage() {
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse min-w-[600px]">
             <thead>
-              <tr className="border-b border-white/[0.06] bg-white/[0.015] text-[11px] font-medium text-zinc-500">
+              <tr className="border-b border-[#E8D6B3]/[0.08] bg-[#19130E]/60 text-[11px] font-medium text-[#A89C8E]">
                 <th className="py-3 pl-5 pr-3">Date &amp; Time (IST)</th>
                 <th className="py-3 px-3 text-right">Fare</th>
                 <th className="py-3 px-3 text-right">Change</th>
@@ -311,12 +318,12 @@ export default function RouteDetailPage() {
                 <th className="py-3 pl-3 pr-5 text-right">Stops</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.06] text-xs">
+            <tbody className="divide-y divide-[#E8D6B3]/[0.07] text-xs">
               {visibleRows.length === 0 ? (
                 <tr>
                   <td
                     colSpan={5}
-                    className="py-10 px-5 text-center text-zinc-400"
+                    className="py-10 px-5 text-center text-[#A89C8E]"
                   >
                     No fare changes recorded yet.
                   </td>
@@ -325,46 +332,46 @@ export default function RouteDetailPage() {
                 visibleRows.map(({ iv, flightCount, isCurrent, deltaInr }) => (
                   <tr
                     key={iv.intervalId}
-                    className="hover:bg-white/[0.02] transition-colors"
+                    className="hover:bg-[#1E1712] transition-colors"
                   >
-                    <td className="py-3.5 pl-5 pr-3 font-mono text-[11px] tabular-nums text-zinc-200 whitespace-nowrap">
+                    <td className="py-3.5 pl-5 pr-3 text-[11px] tabular-nums text-[#F6F1E9] whitespace-nowrap">
                       {formatIstDateTime12h(iv.validFrom)}
                       {isCurrent && (
-                        <span className="ml-2 rounded-full bg-emerald-500/12 border border-emerald-500/25 px-2 py-0.5 text-[10px] font-sans font-medium text-emerald-300">
+                        <span className="ml-2 rounded-full bg-[#34D399]/12 border border-[#34D399]/25 px-2 py-0.5 text-[10px] font-medium text-[#34D399]">
                           Current
                         </span>
                       )}
                     </td>
-                    <td className="py-3.5 px-3 text-right font-mono font-semibold tabular-nums text-white whitespace-nowrap">
+                    <td className="py-3.5 px-3 text-right font-semibold tabular-nums text-[#F6F1E9] whitespace-nowrap">
                       {formatCompactInr(iv.priceInr)}
                     </td>
-                    <td className="py-3.5 px-3 text-right font-mono text-[11px] tabular-nums whitespace-nowrap">
+                    <td className="py-3.5 px-3 text-right text-[11px] tabular-nums whitespace-nowrap">
                       {deltaInr === null || deltaInr === 0 ? (
-                        <span className="text-zinc-500">—</span>
+                        <span className="text-[#74685C]">—</span>
                       ) : deltaInr < 0 ? (
-                        <span className="text-emerald-400">
+                        <span className="text-[#34D399]">
                           -{formatCompactInr(Math.abs(deltaInr))}
                         </span>
                       ) : (
-                        <span className="text-rose-400">
+                        <span className="text-[#F07167]">
                           +{formatCompactInr(deltaInr)}
                         </span>
                       )}
                     </td>
-                    <td className="py-3.5 px-3 text-zinc-200 whitespace-nowrap">
+                    <td className="py-3.5 px-3 text-[#F6F1E9] whitespace-nowrap">
                       <span>{iv.airlineName}</span>
                       {iv.flightNumbers && !iv.flightNumbers.endsWith("-FLT") && (
-                        <span className="ml-1.5 font-mono text-[11px] text-zinc-500">
+                        <span className="ml-1.5 text-[11px] text-[#74685C]">
                           {iv.flightNumbers}
                         </span>
                       )}
                       {flightCount > 1 && (
-                        <span className="ml-2 rounded-full bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-zinc-400">
+                        <span className="ml-2 rounded-full bg-[#221B15] border border-[#E8D6B3]/[0.10] px-1.5 py-0.5 text-[10px] text-[#A89C8E]">
                           +{flightCount - 1} more
                         </span>
                       )}
                     </td>
-                    <td className="py-3.5 pl-3 pr-5 text-right text-zinc-400 whitespace-nowrap">
+                    <td className="py-3.5 pl-3 pr-5 text-right text-[#A89C8E] whitespace-nowrap">
                       {formatStopsCount(iv.stops)}
                     </td>
                   </tr>
@@ -375,11 +382,11 @@ export default function RouteDetailPage() {
         </div>
 
         {historyRows.length > 10 && (
-          <div className="border-t border-white/[0.07] px-5 py-3 text-center">
+          <div className="border-t border-[#E8D6B3]/[0.08] px-5 py-3 text-center">
             <button
               type="button"
               onClick={() => setShowAllRows((prev) => !prev)}
-              className="text-xs font-medium text-[#00B8EE] hover:text-[#19C7FA] transition-colors"
+              className="text-xs font-medium text-[#E6C999] hover:text-[#F3E1BF] transition-colors"
             >
               {showAllRows
                 ? "Show fewer snapshots"

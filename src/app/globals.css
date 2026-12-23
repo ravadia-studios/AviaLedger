@@ -2,40 +2,111 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --bg-canvas: #0d0a08;
+  --surface-1: #15100c;
+  --surface-2: rgba(28, 22, 17, 0.78);
+  --surface-3: #221b15;
+  --border-warm: rgba(232, 214, 179, 0.11);
+  --border-warm-hover: rgba(232, 214, 179, 0.24);
+  --text-ivory: #f6f1e9;
+  --text-taupe: #a89c8e;
+  --text-muted-warm: #74685c;
+  --gold-highlight: #e6c999;
+  --gold-deep: #d4ae6a;
+  --deal-emerald: #34d399;
+  --surge-coral: #f07167;
+}
+
 @layer base {
   html,
   body {
-    background-color: #05070b;
-    color: #f4f6fa;
+    background-color: var(--bg-canvas);
+    color: var(--text-ivory);
+    font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
     color-scheme: dark;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
   * {
-    border-color: rgba(255, 255, 255, 0.08);
+    border-color: rgba(232, 214, 179, 0.11);
   }
 }
 
 @layer components {
+  .font-editorial {
+    font-family: var(--font-serif), Georgia, "Times New Roman", serif;
+    letter-spacing: -0.025em;
+  }
+
+  .btn-champagne {
+    background: linear-gradient(135deg, #f3e1bf 0%, #d4ae6a 100%);
+    color: #140f0a;
+    box-shadow: 0 0 28px rgba(212, 174, 106, 0.22);
+    transition: filter 150ms ease, transform 150ms ease, box-shadow 150ms ease;
+  }
+
+  .btn-champagne:hover:not(:disabled) {
+    filter: brightness(1.06);
+    box-shadow: 0 0 34px rgba(212, 174, 106, 0.3);
+  }
+
+  .btn-champagne:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
   .glass-panel {
-    @apply bg-[#0A0E15]/90 border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)];
+    background-color: var(--surface-1);
+    border: 1px solid var(--border-warm);
+    box-shadow: inset 0 1px 0 rgba(243, 225, 191, 0.05);
+  }
+
+  .glass-bronze {
+    background-color: var(--surface-2);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(232, 214, 179, 0.16);
+    box-shadow:
+      inset 0 1px 0 rgba(243, 225, 191, 0.1),
+      0 24px 64px rgba(0, 0, 0, 0.6);
   }
 
   .glass-panel-interactive {
-    @apply bg-[#0A0E15]/90 border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-colors duration-150 hover:border-white/[0.15];
+    background-color: var(--surface-1);
+    border: 1px solid var(--border-warm);
+    transition: border-color 150ms ease, background-color 150ms ease;
+  }
+
+  .glass-panel-interactive:hover {
+    border-color: var(--border-warm-hover);
+    background-color: #1a140f;
   }
 
   .glass-input {
-    @apply bg-[#070A10] border border-white/[0.1] text-[#F4F6FA] placeholder:text-zinc-500 focus:outline-none focus:border-[#00B8EE]/70 focus:ring-1 focus:ring-[#00B8EE]/30 transition-colors;
+    background-color: #120d0a;
+    border: 1px solid rgba(232, 214, 179, 0.13);
+    color: var(--text-ivory);
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  .glass-input::placeholder {
+    color: var(--text-muted-warm);
+  }
+
+  .glass-input:focus {
+    outline: none;
+    border-color: rgba(230, 201, 153, 0.55);
+    box-shadow: 0 0 0 2px rgba(212, 174, 106, 0.16);
   }
 
   .tabular-mono {
-    @apply font-mono tabular-nums;
+    font-family: var(--font-sans), system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
   }
 }
 
-/* Subtle dark scrollbar */
+/* Subtle warm-espresso scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -46,21 +117,27 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(232, 214, 179, 0.16);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(232, 214, 179, 0.28);
 }
 
-/* Deep obsidian canvas with subtle atmospheric top glow */
-.canvas-glow {
-  background-color: #05070b;
-  background-image: radial-gradient(
-    ellipse 80% 45% at 50% -10%,
-    rgba(0, 184, 238, 0.1),
-    transparent 65%
-  );
+/* Golden-hour ambient top wash fading seamlessly into warm espresso */
+.lounge-canvas {
+  background-color: #0d0a08;
+  background-image:
+    radial-gradient(
+      ellipse 78% 42% at 50% -10%,
+      rgba(212, 174, 106, 0.085),
+      transparent 65%
+    ),
+    radial-gradient(
+      ellipse 45% 32% at 85% 6%,
+      rgba(184, 106, 53, 0.06),
+      transparent 65%
+    );
   background-repeat: no-repeat;
 }

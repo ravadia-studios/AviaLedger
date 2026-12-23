@@ -7,7 +7,11 @@ import { formatCompactInr, formatIstDateTime12h } from "@/lib/format";
 
 type TimeframeKey = "7D" | "14D" | "30D" | "ALL";
 
-const TIMEFRAME_OPTIONS: Array<{ key: TimeframeKey; label: string; days: number | null }> = [
+const TIMEFRAME_OPTIONS: Array<{
+  key: TimeframeKey;
+  label: string;
+  days: number | null;
+}> = [
   { key: "7D", label: "7D", days: 7 },
   { key: "14D", label: "14D", days: 14 },
   { key: "30D", label: "30D", days: 30 },
@@ -64,7 +68,6 @@ export function PriceStepChart({
     );
     const stepValues = filteredSorted.map((iv) => iv.priceInr);
 
-    // Extend final active interval cleanly
     const lastIv = filteredSorted[filteredSorted.length - 1];
     xLabels.push(formatIstDateTime12h(referenceNowIso).replace(" IST", ""));
     stepValues.push(lastIv.priceInr);
@@ -102,8 +105,6 @@ export function PriceStepChart({
     }> = [];
 
     const seenFences = new Set<number>();
-    const fenceTargets = [21, 14, 7];
-
     for (let i = 0; i < filteredSorted.length; i += 1) {
       const iv = filteredSorted[i];
       const evt = anomalyByIntervalId.get(iv.intervalId);
@@ -115,8 +116,8 @@ export function PriceStepChart({
             coord: [i, iv.priceInr],
             value: iv.priceInr,
             itemStyle: {
-              color: "#10B981",
-              borderColor: "#0A0E15",
+              color: "#34D399",
+              borderColor: "#15100C",
               borderWidth: 1.5,
             },
           });
@@ -126,8 +127,8 @@ export function PriceStepChart({
             coord: [i, iv.priceInr],
             value: iv.priceInr,
             itemStyle: {
-              color: "#F43F5E",
-              borderColor: "#0A0E15",
+              color: "#F07167",
+              borderColor: "#15100C",
               borderWidth: 1.5,
             },
           });
@@ -136,7 +137,7 @@ export function PriceStepChart({
 
       if (i > 0) {
         const prevDays = filteredSorted[i - 1].daysToDepart;
-        for (const fence of fenceTargets) {
+        for (const fence of [21, 14, 7]) {
           if (
             !seenFences.has(fence) &&
             prevDays > fence &&
@@ -147,16 +148,16 @@ export function PriceStepChart({
               xAxis: i,
               name: `${fence}d out`,
               lineStyle: {
-                color: "rgba(255,255,255,0.18)",
+                color: "rgba(232,214,179,0.18)",
                 type: "dashed",
                 width: 1,
                 opacity: 1,
               },
               label: {
                 formatter: `${fence}d out`,
-                color: "#71717A",
+                color: "#A89C8E",
                 fontSize: 10,
-                fontFamily: "Inter, system-ui, sans-serif",
+                fontFamily: "Plus Jakarta Sans, system-ui, sans-serif",
                 padding: [2, 4],
               },
             });
@@ -169,7 +170,10 @@ export function PriceStepChart({
     const rawMax = Math.max(...stepValues, route.slot5HighInr);
     const spread = Math.max(1000, rawMax - rawMin);
     const stepSize = spread > 12000 ? 2000 : spread > 5000 ? 1000 : 500;
-    const yMin = Math.max(0, Math.floor((rawMin - spread * 0.12) / stepSize) * stepSize);
+    const yMin = Math.max(
+      0,
+      Math.floor((rawMin - spread * 0.12) / stepSize) * stepSize
+    );
     const yMax = Math.ceil((rawMax + spread * 0.12) / stepSize) * stepSize;
 
     const option: echarts.EChartsOption = {
@@ -184,19 +188,19 @@ export function PriceStepChart({
       },
       tooltip: {
         trigger: "axis",
-        backgroundColor: "rgba(10, 14, 21, 0.96)",
-        borderColor: "rgba(255, 255, 255, 0.12)",
+        backgroundColor: "rgba(21, 16, 12, 0.96)",
+        borderColor: "rgba(232, 214, 179, 0.18)",
         borderWidth: 1,
         padding: [10, 12],
         textStyle: {
-          color: "#F4F6FA",
-          fontFamily: "Inter, system-ui, sans-serif",
+          color: "#F6F1E9",
+          fontFamily: "Plus Jakarta Sans, system-ui, sans-serif",
           fontSize: 12,
         },
         axisPointer: {
           type: "line",
           lineStyle: {
-            color: "rgba(0,184,238,0.5)",
+            color: "rgba(230,201,153,0.45)",
             width: 1,
             type: "dashed",
           },
@@ -216,25 +220,25 @@ export function PriceStepChart({
             pctVsAvg <= -8
               ? "#34D399"
               : pctVsAvg >= 8
-                ? "#FB7185"
-                : "#A1A1AA";
+                ? "#F07167"
+                : "#A89C8E";
           const pctSign = pctVsAvg > 0 ? "+" : "";
 
           return `
             <div style="min-width:170px">
-              <div style="font-size:10px;color:#A1A1AA;">
+              <div style="font-size:10px;color:#A89C8E;">
                 ${formatIstDateTime12h(iv.validFrom)}
               </div>
               <div style="margin-top:4px;display:flex;align-items:baseline;justify-content:space-between;gap:12px;">
-                <span style="font-size:16px;font-weight:600;color:#FFFFFF;font-family:JetBrains Mono,ui-monospace,monospace;">
+                <span style="font-size:16px;font-weight:600;color:#F6F1E9;font-variant-numeric:tabular-nums;">
                   ${formatCompactInr(iv.priceInr)}
                 </span>
                 <span style="font-size:11px;font-weight:500;color:${pctColor};">
                   ${pctSign}${pctVsAvg.toFixed(0)}% vs avg
                 </span>
               </div>
-              <div style="margin-top:4px;font-size:11px;color:#D4D4D8;">
-                ${iv.airlineName} <span style="color:#A1A1AA;font-family:JetBrains Mono,ui-monospace,monospace;">${iv.flightNumbers}</span>
+              <div style="margin-top:4px;font-size:11px;color:#D8CFC2;">
+                ${iv.airlineName} <span style="color:#A89C8E;">${iv.flightNumbers}</span>
               </div>
             </div>
           `;
@@ -244,10 +248,10 @@ export function PriceStepChart({
         type: "category",
         boundaryGap: false,
         data: xLabels,
-        axisLine: { lineStyle: { color: "rgba(255,255,255,0.08)" } },
+        axisLine: { lineStyle: { color: "rgba(232,214,179,0.12)" } },
         axisTick: { show: false },
         axisLabel: {
-          color: "#71717A",
+          color: "#74685C",
           fontSize: 10,
           hideOverlap: true,
           margin: 12,
@@ -260,12 +264,12 @@ export function PriceStepChart({
         interval: stepSize,
         splitLine: {
           lineStyle: {
-            color: "rgba(255,255,255,0.06)",
+            color: "rgba(232,214,179,0.08)",
             type: "dashed",
           },
         },
         axisLabel: {
-          color: "#71717A",
+          color: "#74685C",
           fontSize: 10,
           margin: 12,
           formatter: (val: number) => `₹${val.toLocaleString("en-IN")}`,
@@ -293,7 +297,7 @@ export function PriceStepChart({
           silent: true,
           lineStyle: { opacity: 0 },
           areaStyle: {
-            color: "rgba(255, 255, 255, 0.045)",
+            color: "rgba(232, 214, 179, 0.05)",
           },
           tooltip: { show: false },
           z: 1,
@@ -306,15 +310,15 @@ export function PriceStepChart({
           showSymbol: false,
           symbol: "circle",
           symbolSize: 5,
-          itemStyle: { color: "#00B8EE" },
+          itemStyle: { color: "#E6C999" },
           lineStyle: {
-            color: "#00B8EE",
-            width: 2,
+            color: "#E6C999",
+            width: 2.2,
           },
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: "rgba(0,184,238,0.16)" },
-              { offset: 1, color: "rgba(0,184,238,0.0)" },
+              { offset: 0, color: "rgba(230,201,153,0.16)" },
+              { offset: 1, color: "rgba(230,201,153,0.0)" },
             ]),
           },
           z: 4,
@@ -348,9 +352,9 @@ export function PriceStepChart({
 
   return (
     <div className="space-y-3">
-      {/* Timeframe Pills + Legend */}
+      {/* Smoked-Bronze Timeframe Pills + Legend */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] p-0.5">
+        <div className="inline-flex items-center gap-0.5 rounded-full bg-[#19130E] border border-[#E8D6B3]/[0.10] p-0.5">
           {TIMEFRAME_OPTIONS.map((opt) => (
             <button
               key={opt.key}
@@ -358,8 +362,8 @@ export function PriceStepChart({
               onClick={() => setTimeframe(opt.key)}
               className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
                 timeframe === opt.key
-                  ? "bg-white/[0.12] text-white"
-                  : "text-zinc-400 hover:text-white"
+                  ? "bg-[#2B221A] text-[#F6F1E9] border border-[#E8D6B3]/[0.14]"
+                  : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
               }`}
             >
               {opt.label}
@@ -367,21 +371,21 @@ export function PriceStepChart({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-400">
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#A89C8E]">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#00B8EE]" />
+            <span className="h-2 w-2 rounded-full bg-[#E6C999]" />
             Fare
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-sm bg-white/[0.14]" />
+            <span className="h-2 w-2 rounded-sm bg-[#E8D6B3]/20" />
             Typical Range
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#10B981]" />
+            <span className="h-2 w-2 rounded-full bg-[#34D399]" />
             Price Drop
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-[#F43F5E]" />
+            <span className="h-2 w-2 rounded-full bg-[#F07167]" />
             Price Spike
           </span>
         </div>

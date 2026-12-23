@@ -19,12 +19,12 @@ function renderHtml(
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${title}</title>
 </head>
-<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#080A0F;color:#F4F4F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:24px;">
-  <main style="max-width:460px;width:100%;background:#11141C;border:1px solid #27272A;border-radius:16px;padding:28px;text-align:center;">
-    <div style="font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:#38BDF8;font-weight:600;margin-bottom:8px;">AviaLedger Alerts</div>
-    <h1 style="margin:0 0 10px 0;font-size:20px;line-height:1.3;color:#FFFFFF;">${heading}</h1>
-    <p style="margin:0 0 22px 0;font-size:13px;line-height:1.5;color:#A1A1AA;">${message}</p>
-    <a href="${ctaHref}" style="display:inline-block;background:#00B8EE;color:#05070A;text-decoration:none;font-weight:600;font-size:13px;padding:10px 18px;border-radius:8px;">${ctaLabel}</a>
+<body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0D0A08;color:#F6F1E9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:24px;">
+  <main style="max-width:460px;width:100%;background:#15100C;border:1px solid rgba(232,214,179,0.16);border-radius:16px;padding:30px;text-align:center;box-shadow:0 24px 64px rgba(0,0,0,0.6);">
+    <div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:#E6C999;font-weight:600;margin-bottom:8px;">AviaLedger Alerts</div>
+    <h1 style="margin:0 0 10px 0;font-size:21px;line-height:1.3;color:#F6F1E9;">${heading}</h1>
+    <p style="margin:0 0 22px 0;font-size:13px;line-height:1.5;color:#A89C8E;">${message}</p>
+    <a href="${ctaHref}" style="display:inline-block;background:linear-gradient(135deg,#F3E1BF 0%,#D4AE6A 100%);color:#140F0A;text-decoration:none;font-weight:600;font-size:13px;padding:10px 20px;border-radius:9999px;">${ctaLabel}</a>
   </main>
 </body>
 </html>`;

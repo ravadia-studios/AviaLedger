@@ -10,28 +10,28 @@ function AppFooter() {
   const { dataSource } = useRoutes();
 
   return (
-    <footer className="border-t border-white/[0.06] bg-[#05070B]">
+    <footer className="border-t border-[#E8D6B3]/[0.09] bg-[#0B0806]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-8">
           {/* Left: Brand */}
           <div className="space-y-3">
             <div className="flex items-center gap-2.5">
               <AviaLogoMark size={24} />
-              <span className="text-sm font-semibold text-white">
+              <span className="text-sm font-semibold text-[#F6F1E9]">
                 AviaLedger{" "}
-                <span className="font-normal text-zinc-500">
+                <span className="font-normal text-[#74685C]">
                   by Ravadia Studios
                 </span>
               </span>
             </div>
-            <p className="text-xs leading-relaxed text-zinc-400 max-w-xs">
-              Zero-cost automated flight fare monitoring &amp; price-drop alerts
-              in INR.
+            <p className="text-xs leading-relaxed text-[#A89C8E] max-w-xs">
+              First-class automated INR fare monitoring &amp; instant price-drop
+              alerts.
             </p>
-            <div className="inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[11px] text-zinc-300">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#E8D6B3]/[0.10] bg-[#17120E] px-2.5 py-1 text-[11px] text-[#A89C8E]">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  dataSource === "neon" ? "bg-[#10B981]" : "bg-zinc-500"
+                  dataSource === "neon" ? "bg-[#34D399]" : "bg-[#74685C]"
                 }`}
               />
               <span>
@@ -44,25 +44,33 @@ function AppFooter() {
 
           {/* Middle: Product */}
           <div className="space-y-2.5">
-            <div className="text-xs font-semibold text-white">Product</div>
-            <ul className="space-y-2 text-xs text-zinc-400">
+            <div className="text-xs font-semibold text-[#E6C999]">Product</div>
+            <ul className="space-y-2 text-xs text-[#A89C8E]">
               <li>
-                <Link href="/" className="hover:text-white transition-colors">
+                <Link href="/" className="hover:text-[#F6F1E9] transition-colors">
                   Routes
                 </Link>
               </li>
               <li>
                 <Link
                   href="/events"
-                  className="hover:text-white transition-colors"
+                  className="hover:text-[#F6F1E9] transition-colors"
                 >
                   Price Drops
                 </Link>
               </li>
               <li>
                 <Link
+                  href="/#flight-lookup"
+                  className="hover:text-[#F6F1E9] transition-colors"
+                >
+                  Flight Lookup
+                </Link>
+              </li>
+              <li>
+                <Link
                   href="/status"
-                  className="hover:text-white transition-colors"
+                  className="hover:text-[#F6F1E9] transition-colors"
                 >
                   System Status
                 </Link>
@@ -72,8 +80,8 @@ function AppFooter() {
 
           {/* Right: Data */}
           <div className="space-y-2.5">
-            <div className="text-xs font-semibold text-white">Data</div>
-            <ul className="space-y-2 text-xs text-zinc-400">
+            <div className="text-xs font-semibold text-[#E6C999]">Data</div>
+            <ul className="space-y-2 text-xs text-[#A89C8E]">
               <li>Fares in INR · Times in IST</li>
               <li>Automated fare checks</li>
               <li>One-click unsubscribe alerts</li>
@@ -81,7 +89,7 @@ function AppFooter() {
           </div>
         </div>
 
-        <div className="mt-8 pt-6 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-zinc-500">
+        <div className="mt-8 pt-6 border-t border-[#E8D6B3]/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[11px] text-[#74685C]">
           <span>© 2026 Ravadia Studios · AviaLedger</span>
           <span>
             Fares as listed on Google Flights; baggage &amp; payment fees may
@@ -96,9 +104,9 @@ function AppFooter() {
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <RoutesProvider>
-      <div className="min-h-screen flex flex-col canvas-glow text-[#F4F6FA]">
+      <div className="min-h-screen flex flex-col lounge-canvas text-[#F6F1E9]">
         <TopNavbar />
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-20">
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-10 pb-20">
           {children}
         </main>
         <AppFooter />
