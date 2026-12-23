@@ -1,0 +1,258 @@
+"use client";
+
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Activity,
+  ArrowRight,
+  Plane,
+  Plus,
+  Search,
+  TrendingDown,
+  X,
+} from "lucide-react";
+import { useRoutes } from "@/components/providers/RoutesProvider";
+import { getAirportCityName } from "@/lib/airports";
+import { formatCompactInr } from "@/lib/format";
+
+interface CommandItem {
+  id: string;
+  group: "Actions" | "Routes" | "Pages";
+  title: string;
+  subtitle?: string;
+  rightText?: string;
+  icon: React.ReactNode;
+  onSelect: () => void;
+}
+
+export function CommandPalette({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const router = useRouter();
+  const { routes, metricsByRouteId, openAddModal } = useRoutes();
+  const [query, setQuery] = useState("");
+  const [activeIdx, setActiveIdx] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setQuery("");
+    setActiveIdx(0);
+    const id = window.setTimeout(() => inputRef.current?.focus(), 20);
+    return () => window.clearTimeout(id);
+  }, [open]);
+
+  const items = useMemo<CommandItem[]>(() => {
+    const q = query.trim().toLowerCase();
+
+    const actions: CommandItem[] = [
+      {
+        id: "action-track",
+        group: "Actions",
+        title: "Track a New Flight",
+        subtitle: "Monitor a route and get email price-drop alerts",
+        icon: <Plus className="h-4 w-4 text-[#E6C999]" />,
+        onSelect: () => {
+          onClose();
+          openAddModal();
+        },
+      },
+    ];
+
+    const routeItems: CommandItem[] = routes.map((route) => {
+      const m = metricsByRouteId.get(route.routeId);
+      const originCity = getAirportCityName(route.origin);
+      const destCity = getAirportCityName(route.destination);
+      return {
+        id: `route-${route.routeId}`,
+        group: "Routes",
+        title: `${route.origin} → ${route.destination}`,
+        subtitle: `${originCity} to ${destCity}`,
+        rightText: m ? formatCompactInr(m.currentPriceInr) : undefined,
+        icon: <Plane className="h-4 w-4 text-[#E6C999]" />,
+        onSelect: () => {
+          onClose();
+          router.push(`/route/${route.slug}`);
+        },
+      };
+    });
+
+    const pages: CommandItem[] = [
+      {
+        id: "page-routes",
+        group: "Pages",
+        title: "Routes",
+        subtitle: "First Class Lounge overview",
+        icon: <ArrowRight className="h-4 w-4 text-[#A89C8E]" />,
+        onSelect: () => {
+          onClose();
+          router.push("/");
+        },
+      },
+      {
+        id: "page-drops",
+        group: "Pages",
+        title: "Drops",
+        subtitle: "Recent fare drops and unusual deals",
+        icon: <TrendingDown className="h-4 w-4 text-[#34D399]" />,
+        onSelect: () => {
+          onClose();
+          router.push("/events");
+        },
+      },
+      {
+        id: "page-lookup",
+        group: "Pages",
+        title: "Lookup",
+        subtitle: "Search any airline flight number",
+        icon: <Search className="h-4 w-4 text-[#A89C8E]" />,
+        onSelect: () => {
+          onClose();
+          router.push("/#flight-lookup");
+        },
+      },
+      {
+        id: "page-status",
+        group: "Pages",
+        title: "Status",
+        subtitle: "System health and fare checks",
+        icon: <Activity className="h-4 w-4 text-[#A89C8E]" />,
+        onSelect: () => {
+          onClose();
+          router.push("/status");
+        },
+      },
+    ];
+
+    const all = [...actions, ...routeItems, ...pages];
+    if (!q) return all;
+    return all.filter((item) =>
+      `${item.title} ${item.subtitle ?? ""} ${item.rightText ?? ""}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [query, routes, metricsByRouteId, onClose, openAddModal, router]);
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [query]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActiveIdx((prev) => (items.length ? (prev + 1) % items.length : 0));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActiveIdx((prev) =>
+          items.length ? (prev - 1 + items.length) % items.length : 0
+        );
+      } else if (e.key === "Enter" && items[activeIdx]) {
+        e.preventDefault();
+        items[activeIdx].onSelect();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, items, activeIdx, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Command palette"
+    >
+      <div
+        className="absolute inset-0 bg-black/75 backdrop-blur-sm"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <div className="relative w-full max-w-lg rounded-2xl border border-[#E8D6B3]/20 bg-[#15100C]/95 backdrop-blur-2xl shadow-[0_24px_64px_rgba(0,0,0,0.8)] overflow-hidden">
+        <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[#E8D6B3]/[0.10]">
+          <Search className="h-4 w-4 text-[#E6C999] shrink-0" />
+          <input
+            ref={inputRef}
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search routes, cities, pages, or track a flight..."
+            className="flex-1 bg-transparent text-sm text-[#F6F1E9] placeholder:text-[#74685C] focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close command palette"
+            className="rounded-lg p-1 text-[#A89C8E] hover:bg-[#221B15] hover:text-[#F6F1E9]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="max-h-[340px] overflow-y-auto p-2 space-y-1">
+          {items.length === 0 ? (
+            <div className="py-10 text-center text-xs text-[#A89C8E]">
+              No matching routes or commands.
+            </div>
+          ) : (
+            items.map((item, idx) => {
+              const selected = idx === activeIdx;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onMouseEnter={() => setActiveIdx(idx)}
+                  onClick={item.onSelect}
+                  className={`w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors ${
+                    selected
+                      ? "bg-[#2B221A] border border-[#E8D6B3]/[0.16]"
+                      : "border border-transparent hover:bg-[#221B15]"
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="shrink-0">{item.icon}</span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#F6F1E9] truncate">
+                        {item.title}
+                      </div>
+                      {item.subtitle && (
+                        <div className="text-[11px] text-[#A89C8E] truncate">
+                          {item.subtitle}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {item.rightText && (
+                      <span className="text-xs font-semibold tabular-nums text-[#E6C999]">
+                        {item.rightText}
+                      </span>
+                    )}
+                    <span className="rounded bg-[#19130E] px-1.5 py-0.5 text-[10px] text-[#74685C]">
+                      {item.group}
+                    </span>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        <div className="flex items-center justify-between px-4 py-2.5 border-t border-[#E8D6B3]/[0.08] bg-[#110D0A] text-[10px] text-[#74685C]">
+          <span>↑↓ Navigate · Enter Select</span>
+          <span>Esc Close</span>
+        </div>
+      </div>
+    </div>
+  );
+}

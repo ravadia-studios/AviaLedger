@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Plus } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
 
 const NAV_ITEMS = [
@@ -39,7 +39,6 @@ export function AviaLogoMark({ size = 30 }: { size?: number }) {
         stroke="rgba(232,214,179,0.22)"
         strokeWidth="1"
       />
-      {/* Refined winged crest mark */}
       <path
         d="M6 19.5C10.5 18.8 14.5 16.5 19.5 11.5L26 9.5C23.5 13 20.2 16.2 16.4 18.4L21.5 19.8L19.6 21.6L13.5 20C10.9 21.1 8.4 21.6 6 21.8V19.5Z"
         fill="url(#crestGold)"
@@ -55,7 +54,7 @@ export function AviaLogoMark({ size = 30 }: { size?: number }) {
   );
 }
 
-export function TopNavbar() {
+export function TopNavbar({ onOpenPalette }: { onOpenPalette: () => void }) {
   const pathname = usePathname();
   const { openAddModal } = useRoutes();
 
@@ -99,12 +98,17 @@ export function TopNavbar() {
             })}
           </nav>
 
-          {/* Right: Status Pill + Champagne CTA */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <div className="hidden lg:inline-flex items-center gap-2 rounded-full bg-[#17120E] border border-[#E8D6B3]/[0.10] px-3 py-1.5 text-[11px] font-medium text-[#A89C8E]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" />
-              <span>Live · INR · IST</span>
-            </div>
+          {/* Right: Cmd+K Pill + Champagne CTA */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenPalette}
+              title="Quick search (Ctrl+K / ⌘K)"
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-full bg-[#17120E] border border-[#E8D6B3]/[0.12] hover:border-[#E8D6B3]/28 px-3 py-1.5 text-[11px] font-medium text-[#A89C8E] hover:text-[#F6F1E9] transition-colors"
+            >
+              <Search className="h-3 w-3 text-[#E6C999]" />
+              <span>⌘K</span>
+            </button>
 
             <button
               type="button"
@@ -120,7 +124,7 @@ export function TopNavbar() {
         {/* Mobile Pill Nav */}
         <nav
           aria-label="Mobile navigation"
-          className="flex md:hidden items-center pb-3 overflow-x-auto"
+          className="flex md:hidden items-center justify-between gap-2 pb-3 overflow-x-auto"
         >
           <div className="inline-flex items-center gap-1 rounded-full bg-[#19130E]/90 border border-[#E8D6B3]/[0.10] p-1">
             {NAV_ITEMS.map(({ href, label, match }) => {
@@ -140,6 +144,14 @@ export function TopNavbar() {
               );
             })}
           </div>
+          <button
+            type="button"
+            onClick={onOpenPalette}
+            aria-label="Quick search"
+            className="inline-flex items-center gap-1 rounded-full bg-[#17120E] border border-[#E8D6B3]/[0.12] px-2.5 py-1 text-[11px] text-[#E6C999] shrink-0"
+          >
+            <Search className="h-3 w-3" />
+          </button>
         </nav>
       </div>
     </header>

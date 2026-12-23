@@ -4,11 +4,8 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, ChevronRight } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
-import {
-  formatCompactInr,
-  formatDuration,
-  formatIstDateTime12h,
-} from "@/lib/format";
+import { formatCompactInr, formatDuration, formatIstDateTime12h } from "@/lib/format";
+import { RevealOnScroll } from "@/components/ui/MotionPrimitives";
 import type { AnomalyEvent, AnomalyType } from "@/lib/types";
 
 type EventFilter = "DROPS" | "INCREASES" | "ALL";
@@ -85,15 +82,34 @@ export default function PriceDropsPage() {
 
   return (
     <div className="space-y-7">
-      <div className="space-y-2">
-        <h1 className="font-editorial text-4xl font-semibold text-[#F6F1E9]">
-          Price Drops
-        </h1>
-        <p className="text-sm text-[#A89C8E]">
-          Notable fare drops and price changes spotted across your watched
-          routes.
-        </p>
-      </div>
+      <header className="relative rounded-3xl overflow-hidden border border-[#E8D6B3]/[0.10] p-6 sm:p-7 space-y-2">
+        <img
+          src="/images/night-city-lights.png"
+          alt=""
+          aria-hidden="true"
+          onError={(e) => {
+            e.currentTarget.style.display = "none";
+          }}
+          className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover opacity-30"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              "linear-gradient(90deg, rgba(13,10,8,0.92) 0%, rgba(13,10,8,0.68) 65%, rgba(13,10,8,0.88) 100%)",
+          }}
+        />
+        <div className="relative z-10 space-y-2">
+          <h1 className="font-editorial text-4xl font-semibold text-[#F6F1E9]">
+            Price Drops
+          </h1>
+          <p className="text-sm text-[#A89C8E]">
+            Notable fare drops and price changes spotted across your watched
+            routes.
+          </p>
+        </div>
+      </header>
 
       {/* Slim 3-Metric Strip */}
       <div className="glass-panel rounded-2xl grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#E8D6B3]/[0.09]">
@@ -142,7 +158,8 @@ export default function PriceDropsPage() {
       </div>
 
       {/* Feed Table */}
-      <section className="glass-panel rounded-2xl overflow-hidden">
+      <RevealOnScroll>
+        <section className="glass-panel rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse min-w-[740px]">
             <thead>
@@ -250,6 +267,7 @@ export default function PriceDropsPage() {
           </table>
         </div>
       </section>
+      </RevealOnScroll>
     </div>
   );
 }

@@ -1,9 +1,12 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { RoutesProvider, useRoutes } from "@/components/providers/RoutesProvider";
 import { AviaLogoMark, TopNavbar } from "@/components/layout/TopNavbar";
+import { LiveFareTicker } from "@/components/layout/LiveFareTicker";
+import { CommandPalette } from "@/components/layout/CommandPalette";
+import { ScrollProgressBar } from "@/components/ui/MotionPrimitives";
 import { AddRouteModal } from "@/components/routes/AddRouteModal";
 
 function AppFooter() {
@@ -13,7 +16,6 @@ function AppFooter() {
     <footer className="border-t border-[#E8D6B3]/[0.09] bg-[#0B0806]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-8">
-          {/* Left: Brand */}
           <div className="space-y-3">
             <div className="flex items-center gap-2.5">
               <AviaLogoMark size={24} />
@@ -42,7 +44,6 @@ function AppFooter() {
             </div>
           </div>
 
-          {/* Middle: Product */}
           <div className="space-y-2.5">
             <div className="text-xs font-semibold text-[#E6C999]">Product</div>
             <ul className="space-y-2 text-xs text-[#A89C8E]">
@@ -78,7 +79,6 @@ function AppFooter() {
             </ul>
           </div>
 
-          {/* Right: Data */}
           <div className="space-y-2.5">
             <div className="text-xs font-semibold text-[#E6C999]">Data</div>
             <ul className="space-y-2 text-xs text-[#A89C8E]">
@@ -102,14 +102,33 @@ function AppFooter() {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   return (
     <RoutesProvider>
       <div className="min-h-screen flex flex-col lounge-canvas text-[#F6F1E9]">
-        <TopNavbar />
+        <TopNavbar onOpenPalette={() => setPaletteOpen(true)} />
+        <ScrollProgressBar />
+        <LiveFareTicker />
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-10 pb-20">
           {children}
         </main>
         <AppFooter />
+        <CommandPalette
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+        />
         <AddRouteModal />
       </div>
     </RoutesProvider>

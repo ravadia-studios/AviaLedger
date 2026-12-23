@@ -3,10 +3,14 @@
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, ExternalLink } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Copy, ExternalLink } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
 import { PriceStepChart } from "@/components/charts/PriceStepChart";
 import { RouteAlertSubscribeCard } from "@/components/routes/RouteAlertSubscribeCard";
+import {
+  AnimatedCurrency,
+  RevealOnScroll,
+} from "@/components/ui/MotionPrimitives";
 import { getAirportCityName } from "@/lib/airports";
 import {
   buildGoogleFlightsUrl,
@@ -44,6 +48,17 @@ export default function RouteDetailPage() {
   } = useRoutes();
 
   const [showAllRows, setShowAllRows] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const handleCopyLink = () => {
+    try {
+      void navigator.clipboard.writeText(window.location.href);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const route = getRouteBySlug(slug);
   const intervals = useMemo(
@@ -165,52 +180,91 @@ export default function RouteDetailPage() {
 
   return (
     <div className="space-y-7">
-      {/* Crisp Editorial Header */}
-      <header className="space-y-3">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 text-xs text-[#A89C8E] hover:text-[#F6F1E9] transition-colors"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          All Routes
-        </Link>
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="font-editorial flex items-center gap-2.5 text-4xl font-semibold tracking-tight text-[#F6F1E9]">
-                <span>{route.origin}</span>
-                <ArrowRight className="h-5 w-5 text-[#E6C999]" />
-                <span>{route.destination}</span>
-              </h1>
-              <span className="rounded-full border border-[#E8D6B3]/[0.14] bg-[#221B15] px-3 py-0.5 text-[11px] font-medium text-[#E6C999]">
-                {formatStopsLabel(route.stopsBucket)} · {cabinLabel}
-              </span>
-            </div>
-            <p className="text-sm text-[#A89C8E]">
-              {originCity} to {destCity} · Departs{" "}
-              {formatDisplayDate(route.departDate)}
-            </p>
-          </div>
-
-          <a
-            href={googleFlightsUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn-champagne inline-flex items-center justify-center gap-2 self-start sm:self-auto h-10 rounded-full px-5 text-xs font-semibold shrink-0"
+      {/* Crisp Editorial Header with Subtle Wing Horizon Backdrop */}
+      <header className="relative rounded-3xl overflow-hidden border border-[#E8D6B3]/[0.10] p-6 sm:p-7 space-y-3">
+        <img
+          src="/images/wing-horizon.png"
+          alt=""
+          aria-hidden="true"
+          onError={(e) => {
+            e.currentTarget.style.display = "none";
+          }}
+          className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover opacity-35"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              "linear-gradient(90deg, rgba(13,10,8,0.92) 0%, rgba(13,10,8,0.68) 60%, rgba(13,10,8,0.85) 100%)",
+          }}
+        />
+        <div className="relative z-10 space-y-3">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-xs text-[#A89C8E] hover:text-[#F6F1E9] transition-colors"
           >
-            Book on Google Flights
-            <ExternalLink className="h-3.5 w-3.5" />
-          </a>
+            <ArrowLeft className="h-3.5 w-3.5" />
+            All Routes
+          </Link>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="font-editorial flex items-center gap-2.5 text-4xl font-semibold tracking-tight text-[#F6F1E9]">
+                  <span>{route.origin}</span>
+                  <ArrowRight className="h-5 w-5 text-[#E6C999]" />
+                  <span>{route.destination}</span>
+                </h1>
+                <span className="rounded-full border border-[#E8D6B3]/[0.16] bg-[#221B15]/90 px-3 py-0.5 text-[11px] font-medium text-[#E6C999]">
+                  {formatStopsLabel(route.stopsBucket)} · {cabinLabel}
+                </span>
+              </div>
+              <p className="text-sm text-[#A89C8E]">
+                {originCity} to {destCity} · Departs{" "}
+                {formatDisplayDate(route.departDate)}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto shrink-0">
+              <button
+                type="button"
+                onClick={handleCopyLink}
+                className="inline-flex items-center gap-1.5 h-10 rounded-full border border-[#E8D6B3]/18 bg-[#19130E]/90 hover:border-[#E8D6B3]/35 px-4 text-xs font-medium text-[#F6F1E9] transition-colors"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-[#E6C999]" />
+                    <span className="text-[#E6C999]">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5 text-[#A89C8E]" />
+                    <span>Copy Link</span>
+                  </>
+                )}
+              </button>
+
+              <a
+                href={googleFlightsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-champagne inline-flex items-center justify-center gap-2 h-10 rounded-full px-5 text-xs font-semibold shrink-0"
+              >
+                Book on Google Flights
+                <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            </div>
+          </div>
         </div>
       </header>
 
       {/* Clean 4-Column Stat Strip */}
-      <section className="glass-panel rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E8D6B3]/[0.09]">
+      <section className="anim-rise anim-delay-1 glass-panel rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E8D6B3]/[0.09]">
         <div className="p-5 space-y-1.5">
           <div className="text-xs text-[#A89C8E]">Current Fare</div>
-          <div className="text-2xl font-semibold tabular-nums text-[#F6F1E9]">
-            {formatCompactInr(metrics.currentPriceInr)}
+          <div className="text-2xl font-semibold text-[#F6F1E9]">
+            <AnimatedCurrency value={metrics.currentPriceInr} />
           </div>
           <div className="text-[11px] text-[#74685C]">
             {best?.airlineName ?? "—"}
@@ -234,8 +288,8 @@ export default function RouteDetailPage() {
 
         <div className="p-5 space-y-1.5">
           <div className="text-xs text-[#A89C8E]">All-Time Low</div>
-          <div className="text-2xl font-semibold tabular-nums text-[#34D399]">
-            {lowPrice !== null ? formatCompactInr(lowPrice) : "—"}
+          <div className="text-2xl font-semibold text-[#34D399]">
+            {lowPrice !== null ? <AnimatedCurrency value={lowPrice} /> : "—"}
           </div>
           <div className="text-[11px] text-[#74685C] tabular-nums">
             {lowAt ? formatIstDateTime12h(lowAt).split(",")[0] : "—"}
@@ -290,7 +344,8 @@ export default function RouteDetailPage() {
       </section>
 
       {/* Deduplicated Price History Log */}
-      <section className="glass-panel rounded-2xl overflow-hidden">
+      <RevealOnScroll>
+        <section className="glass-panel rounded-2xl overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#E8D6B3]/[0.09]">
           <div>
             <h2 className="font-editorial text-xl font-semibold text-[#F6F1E9]">
@@ -395,6 +450,7 @@ export default function RouteDetailPage() {
           </div>
         )}
       </section>
+      </RevealOnScroll>
     </div>
   );
 }

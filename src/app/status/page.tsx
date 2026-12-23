@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, RefreshCw } from "lucide-react";
 import { formatIstDateTime12h } from "@/lib/format";
+import { AnimatedCounter, RevealOnScroll } from "@/components/ui/MotionPrimitives";
 
 interface HealthRecentPoll {
   route: string;
@@ -82,13 +83,16 @@ export default function SystemStatusPage() {
       <div className="glass-panel rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div
-            className={`flex h-10 w-10 items-center justify-center rounded-full ${
+            className={`relative flex h-10 w-10 items-center justify-center rounded-full ${
               isHealthy
                 ? "bg-[#34D399]/12 text-[#34D399]"
                 : "bg-[#E6C999]/12 text-[#E6C999]"
             }`}
           >
-            <CheckCircle2 className="h-5 w-5" />
+            {isHealthy && (
+              <span className="anim-radar-ping absolute inset-0 rounded-full border border-[#34D399]/40" />
+            )}
+            <CheckCircle2 className="relative h-5 w-5" />
           </div>
           <div>
             <div className="text-base font-semibold text-[#F6F1E9]">
@@ -121,32 +125,49 @@ export default function SystemStatusPage() {
       <div className="glass-panel rounded-2xl grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 divide-x divide-[#E8D6B3]/[0.09]">
         <div className="p-5 space-y-1">
           <div className="text-xs text-[#A89C8E]">Tracked Routes</div>
-          <div className="text-2xl font-semibold tabular-nums text-[#F6F1E9]">
-            {health?.counts?.trackedRoutes ?? "—"}
+          <div className="text-2xl font-semibold text-[#F6F1E9]">
+            {health?.counts?.trackedRoutes !== undefined ? (
+              <AnimatedCounter value={health.counts.trackedRoutes} />
+            ) : (
+              "—"
+            )}
           </div>
         </div>
         <div className="p-5 space-y-1">
           <div className="text-xs text-[#A89C8E]">Price Snapshots</div>
-          <div className="text-2xl font-semibold tabular-nums text-[#F6F1E9]">
-            {health?.counts?.priceIntervals ?? "—"}
+          <div className="text-2xl font-semibold text-[#F6F1E9]">
+            {health?.counts?.priceIntervals !== undefined ? (
+              <AnimatedCounter value={health.counts.priceIntervals} />
+            ) : (
+              "—"
+            )}
           </div>
         </div>
         <div className="p-5 space-y-1">
           <div className="text-xs text-[#A89C8E]">Active Subscribers</div>
-          <div className="text-2xl font-semibold tabular-nums text-[#E6C999]">
-            {health?.counts?.activeSubscriptions ?? "—"}
+          <div className="text-2xl font-semibold text-[#E6C999]">
+            {health?.counts?.activeSubscriptions !== undefined ? (
+              <AnimatedCounter value={health.counts.activeSubscriptions} />
+            ) : (
+              "—"
+            )}
           </div>
         </div>
         <div className="p-5 space-y-1">
           <div className="text-xs text-[#A89C8E]">Alerts Sent</div>
-          <div className="text-2xl font-semibold tabular-nums text-[#34D399]">
-            {health?.counts?.alertsSent ?? "—"}
+          <div className="text-2xl font-semibold text-[#34D399]">
+            {health?.counts?.alertsSent !== undefined ? (
+              <AnimatedCounter value={health.counts.alertsSent} />
+            ) : (
+              "—"
+            )}
           </div>
         </div>
       </div>
 
       {/* Recent Checks */}
-      <section className="glass-panel rounded-2xl overflow-hidden">
+      <RevealOnScroll>
+        <section className="glass-panel rounded-2xl overflow-hidden">
         <div className="px-5 py-4 border-b border-[#E8D6B3]/[0.09]">
           <h2 className="font-editorial text-xl font-semibold text-[#F6F1E9]">
             Recent Fare Checks
@@ -187,6 +208,7 @@ export default function SystemStatusPage() {
           )}
         </div>
       </section>
+      </RevealOnScroll>
     </div>
   );
 }
