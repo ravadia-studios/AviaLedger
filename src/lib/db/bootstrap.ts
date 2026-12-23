@@ -4,6 +4,7 @@ import {
   SEEDED_ROUTES,
 } from "@/lib/data/flights";
 import { getSql, type NeonSqlClient } from "@/lib/db/neon";
+import { getAirportCityName } from "@/lib/airports";
 import { buildRouteSlug, normalizeRouteKey } from "@/lib/format";
 import type {
   CabinClass,
@@ -15,25 +16,6 @@ import type {
   StopsBucket,
   TrackedRoute,
 } from "@/lib/types";
-
-const AIRPORT_CITIES: Record<string, string> = {
-  DEL: "New Delhi",
-  BOM: "Mumbai",
-  BLR: "Bengaluru",
-  DXB: "Dubai",
-  SIN: "Singapore",
-  HYD: "Hyderabad",
-  MAA: "Chennai",
-  CCU: "Kolkata",
-  GOI: "Goa",
-  PNQ: "Pune",
-  AMD: "Ahmedabad",
-  COK: "Kochi",
-  LHR: "London",
-  BKK: "Bangkok",
-  KUL: "Kuala Lumpur",
-  DOH: "Doha",
-};
 
 const AIRLINE_NAMES: Record<string, string> = {
   "6E": "IndiGo",
@@ -47,8 +29,7 @@ const AIRLINE_NAMES: Record<string, string> = {
 };
 
 export function getAirportCity(iata: string): string {
-  const code = iata.trim().toUpperCase();
-  return AIRPORT_CITIES[code] ?? code;
+  return getAirportCityName(iata);
 }
 
 export function getAirlineName(code: string): string {

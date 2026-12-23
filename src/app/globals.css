@@ -5,8 +5,8 @@
 @layer base {
   html,
   body {
-    background-color: #06080d;
-    color: #f5f7fa;
+    background-color: #05070b;
+    color: #f4f6fa;
     color-scheme: dark;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -19,15 +19,15 @@
 
 @layer components {
   .glass-panel {
-    @apply bg-[#0D1118] border border-white/[0.08] shadow-[0_1px_0_rgba(255,255,255,0.03)_inset];
+    @apply bg-[#0A0E15]/90 border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)];
   }
 
   .glass-panel-interactive {
-    @apply bg-[#0D1118] border border-white/[0.08] shadow-[0_1px_0_rgba(255,255,255,0.03)_inset] transition-colors duration-150 hover:border-white/[0.14];
+    @apply bg-[#0A0E15]/90 border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-colors duration-150 hover:border-white/[0.15];
   }
 
   .glass-input {
-    @apply bg-[#0A0D14] border border-white/[0.1] text-[#F5F7FA] placeholder:text-[#8A94A6]/70 focus:outline-none focus:border-[#00B8EE]/70 focus:ring-1 focus:ring-[#00B8EE]/30 transition-colors;
+    @apply bg-[#070A10] border border-white/[0.1] text-[#F4F6FA] placeholder:text-zinc-500 focus:outline-none focus:border-[#00B8EE]/70 focus:ring-1 focus:ring-[#00B8EE]/30 transition-colors;
   }
 
   .tabular-mono {
@@ -54,12 +54,13 @@
   background: rgba(255, 255, 255, 0.22);
 }
 
-/* Clean obsidian backdrop */
-.canvas-grid {
-  background-color: #06080d;
+/* Deep obsidian canvas with subtle atmospheric top glow */
+.canvas-glow {
+  background-color: #05070b;
   background-image: radial-gradient(
-    ellipse 80% 50% at 50% -20%,
-    rgba(0, 184, 238, 0.045),
-    transparent 60%
+    ellipse 80% 45% at 50% -10%,
+    rgba(0, 184, 238, 0.1),
+    transparent 65%
   );
+  background-repeat: no-repeat;
 }

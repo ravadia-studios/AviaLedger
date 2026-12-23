@@ -12,27 +12,10 @@ import type {
   TrackedRoute,
 } from "@/lib/types";
 
+import { getAirportCityName } from "@/lib/airports";
+
 export const REFERENCE_NOW_ISO = "2026-12-22T15:30:00+05:30";
 const REFERENCE_NOW_MS = new Date(REFERENCE_NOW_ISO).getTime();
-
-const AIRPORT_CITIES: Record<string, string> = {
-  DEL: "New Delhi",
-  BOM: "Mumbai",
-  BLR: "Bengaluru",
-  DXB: "Dubai",
-  SIN: "Singapore",
-  HYD: "Hyderabad",
-  MAA: "Chennai",
-  CCU: "Kolkata",
-  GOI: "Goa",
-  PNQ: "Pune",
-  AMD: "Ahmedabad",
-  COK: "Kochi",
-  LHR: "London",
-  BKK: "Bangkok",
-  KUL: "Kuala Lumpur",
-  DOH: "Doha",
-};
 
 interface CarrierSpec {
   code: string;
@@ -638,9 +621,9 @@ export function buildSyntheticRoute(input: AddRouteInput): {
     slug,
     routeKey,
     origin,
-    originCity: AIRPORT_CITIES[origin] ?? origin,
+    originCity: getAirportCityName(origin),
     destination,
-    destinationCity: AIRPORT_CITIES[destination] ?? destination,
+    destinationCity: getAirportCityName(destination),
     departDate: input.departDate,
     stopsBucket: input.stopsBucket,
     cabin: "ECONOMY",

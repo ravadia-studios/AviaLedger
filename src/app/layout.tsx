@@ -15,7 +15,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="dark">
-      <body className="font-sans antialiased bg-[#06080D] text-[#F5F7FA] selection:bg-[#00B8EE]/30 selection:text-white">
+      <body className="font-sans antialiased bg-[#05070B] text-[#F4F6FA] selection:bg-[#00B8EE]/30 selection:text-white">
         <AppShell>{children}</AppShell>
       </body>
     </html>

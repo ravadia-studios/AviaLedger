@@ -1,9 +1,18 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
 import type { AnomalyEvent, PriceInterval, TrackedRoute } from "@/lib/types";
-import { formatCompactInr, formatIstDateTime } from "@/lib/format";
+import { formatCompactInr, formatIstDateTime12h } from "@/lib/format";
+
+type TimeframeKey = "7D" | "14D" | "30D" | "ALL";
+
+const TIMEFRAME_OPTIONS: Array<{ key: TimeframeKey; label: string; days: number | null }> = [
+  { key: "7D", label: "7D", days: 7 },
+  { key: "14D", label: "14D", days: 14 },
+  { key: "30D", label: "30D", days: 30 },
+  { key: "ALL", label: "All", days: null },
+];
 
 interface PriceStepChartProps {
   route: TrackedRoute;
@@ -19,34 +28,50 @@ export function PriceStepChart({
   referenceNowIso,
 }: PriceStepChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [timeframe, setTimeframe] = useState<TimeframeKey>("ALL");
 
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el || intervals.length === 0) return;
-
-    const chart = echarts.init(el, undefined, { renderer: "canvas" });
-
+  const filteredSorted = useMemo(() => {
     const sorted = [...intervals].sort(
       (a, b) =>
         new Date(a.validFrom).getTime() - new Date(b.validFrom).getTime()
     );
+    const opt = TIMEFRAME_OPTIONS.find((t) => t.key === timeframe);
+    if (!opt || opt.days === null || sorted.length === 0) return sorted;
+
+    const latestMs = new Date(
+      sorted[sorted.length - 1].validFrom
+    ).getTime();
+    const cutoffMs = latestMs - opt.days * 86400000;
+    const within = sorted.filter(
+      (iv) => new Date(iv.validFrom).getTime() >= cutoffMs
+    );
+    return within.length >= 2 ? within : sorted;
+  }, [intervals, timeframe]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || filteredSorted.length === 0) return;
+
+    const chart = echarts.init(el, undefined, { renderer: "canvas" });
 
     const anomalyByIntervalId = new Map<string, AnomalyEvent>();
     for (const evt of anomalies) {
       anomalyByIntervalId.set(evt.intervalId, evt);
     }
 
-    const xLabels = sorted.map((iv) => formatIstDateTime(iv.validFrom));
-    const stepValues = sorted.map((iv) => iv.priceInr);
+    const xLabels = filteredSorted.map((iv) =>
+      formatIstDateTime12h(iv.validFrom).replace(" IST", "")
+    );
+    const stepValues = filteredSorted.map((iv) => iv.priceInr);
 
-    // Extend final active interval to referenceNowIso so step-end flatline renders cleanly
-    const lastIv = sorted[sorted.length - 1];
-    xLabels.push(`${formatIstDateTime(referenceNowIso)}`);
+    // Extend final active interval cleanly
+    const lastIv = filteredSorted[filteredSorted.length - 1];
+    xLabels.push(formatIstDateTime12h(referenceNowIso).replace(" IST", ""));
     stepValues.push(lastIv.priceInr);
 
     const lowBand = xLabels.map(() => route.slot5LowInr);
-    const bandSpan = xLabels.map(
-      () => Math.max(0, route.slot5HighInr - route.slot5LowInr)
+    const bandSpan = xLabels.map(() =>
+      Math.max(0, route.slot5HighInr - route.slot5LowInr)
     );
 
     const dropPoints: Array<{
@@ -56,7 +81,7 @@ export function PriceStepChart({
       itemStyle: { color: string; borderColor: string; borderWidth: number };
     }> = [];
 
-    const surgePoints: Array<{
+    const spikePoints: Array<{
       name: string;
       coord: [number, number];
       value: number;
@@ -72,10 +97,6 @@ export function PriceStepChart({
         color: string;
         fontSize: number;
         fontFamily: string;
-        backgroundColor: string;
-        borderColor: string;
-        borderWidth: number;
-        borderRadius: number;
         padding: number[];
       };
     }> = [];
@@ -83,30 +104,30 @@ export function PriceStepChart({
     const seenFences = new Set<number>();
     const fenceTargets = [21, 14, 7];
 
-    for (let i = 0; i < sorted.length; i += 1) {
-      const iv = sorted[i];
+    for (let i = 0; i < filteredSorted.length; i += 1) {
+      const iv = filteredSorted[i];
       const evt = anomalyByIntervalId.get(iv.intervalId);
 
       if (evt) {
         if (evt.type === "ERROR_FARE" || evt.type === "GENUINE_DROP") {
           dropPoints.push({
-            name: evt.type === "ERROR_FARE" ? "Error Fare" : "Verified Drop",
+            name: "Price Drop",
             coord: [i, iv.priceInr],
             value: iv.priceInr,
             itemStyle: {
               color: "#10B981",
-              borderColor: "#08090C",
+              borderColor: "#0A0E15",
               borderWidth: 1.5,
             },
           });
         } else if (evt.type === "PEAK_SURGE") {
-          surgePoints.push({
-            name: "Peak Surge",
+          spikePoints.push({
+            name: "Price Spike",
             coord: [i, iv.priceInr],
             value: iv.priceInr,
             itemStyle: {
-              color: "#EF4444",
-              borderColor: "#08090C",
+              color: "#F43F5E",
+              borderColor: "#0A0E15",
               borderWidth: 1.5,
             },
           });
@@ -114,7 +135,7 @@ export function PriceStepChart({
       }
 
       if (i > 0) {
-        const prevDays = sorted[i - 1].daysToDepart;
+        const prevDays = filteredSorted[i - 1].daysToDepart;
         for (const fence of fenceTargets) {
           if (
             !seenFences.has(fence) &&
@@ -124,23 +145,19 @@ export function PriceStepChart({
             seenFences.add(fence);
             fenceLines.push({
               xAxis: i,
-              name: `${fence}d fence`,
+              name: `${fence}d out`,
               lineStyle: {
-                color: "#F59E0B",
+                color: "rgba(255,255,255,0.18)",
                 type: "dashed",
                 width: 1,
-                opacity: 0.75,
+                opacity: 1,
               },
               label: {
                 formatter: `${fence}d out`,
-                color: "#F59E0B",
+                color: "#71717A",
                 fontSize: 10,
-                fontFamily: "JetBrains Mono, ui-monospace, monospace",
-                backgroundColor: "rgba(18,20,26,0.92)",
-                borderColor: "rgba(245,158,11,0.35)",
-                borderWidth: 1,
-                borderRadius: 4,
-                padding: [2, 5],
+                fontFamily: "Inter, system-ui, sans-serif",
+                padding: [2, 4],
               },
             });
           }
@@ -148,85 +165,76 @@ export function PriceStepChart({
       }
     }
 
-    const minVal = Math.min(...stepValues, route.slot5LowInr);
-    const maxVal = Math.max(...stepValues, route.slot5HighInr);
-    const yPad = Math.round((maxVal - minVal) * 0.14);
+    const rawMin = Math.min(...stepValues, route.slot5LowInr);
+    const rawMax = Math.max(...stepValues, route.slot5HighInr);
+    const spread = Math.max(1000, rawMax - rawMin);
+    const stepSize = spread > 12000 ? 2000 : spread > 5000 ? 1000 : 500;
+    const yMin = Math.max(0, Math.floor((rawMin - spread * 0.12) / stepSize) * stepSize);
+    const yMax = Math.ceil((rawMax + spread * 0.12) / stepSize) * stepSize;
 
     const option: echarts.EChartsOption = {
       animation: true,
-      animationDuration: 450,
+      animationDuration: 350,
       backgroundColor: "transparent",
       grid: {
-        top: 38,
-        right: 22,
-        bottom: 72,
-        left: 68,
+        top: 28,
+        right: 18,
+        bottom: 34,
+        left: 64,
       },
       tooltip: {
         trigger: "axis",
-        backgroundColor: "rgba(14, 16, 22, 0.96)",
-        borderColor: "rgba(255, 255, 255, 0.14)",
+        backgroundColor: "rgba(10, 14, 21, 0.96)",
+        borderColor: "rgba(255, 255, 255, 0.12)",
         borderWidth: 1,
         padding: [10, 12],
         textStyle: {
-          color: "#F4F5F7",
+          color: "#F4F6FA",
           fontFamily: "Inter, system-ui, sans-serif",
           fontSize: 12,
         },
         axisPointer: {
-          type: "cross",
+          type: "line",
           lineStyle: {
-            color: "#00B8EE",
+            color: "rgba(0,184,238,0.5)",
             width: 1,
             type: "dashed",
-            opacity: 0.7,
-          },
-          crossStyle: {
-            color: "rgba(0,184,238,0.45)",
-          },
-          label: {
-            backgroundColor: "#12141A",
-            borderColor: "rgba(255,255,255,0.16)",
-            borderWidth: 1,
-            color: "#E4E4E7",
-            fontFamily: "JetBrains Mono, ui-monospace, monospace",
-            fontSize: 10,
           },
         },
         formatter: (params: unknown) => {
           const arr = Array.isArray(params) ? params : [];
           const first = arr[0] as { dataIndex?: number } | undefined;
           const idx = first?.dataIndex ?? 0;
-          const clampedIdx = Math.min(idx, sorted.length - 1);
-          const iv = sorted[clampedIdx];
-          const pctVsTypical =
+          const clampedIdx = Math.min(idx, filteredSorted.length - 1);
+          const iv = filteredSorted[clampedIdx];
+          const pctVsAvg =
             route.slot5TypicalInr > 0
               ? ((iv.priceInr - route.slot5TypicalInr) / route.slot5TypicalInr) *
                 100
               : 0;
           const pctColor =
-            pctVsTypical <= -10
-              ? "#10B981"
-              : pctVsTypical >= 10
-                ? "#F43F5E"
-                : "#8A94A6";
-          const pctSign = pctVsTypical > 0 ? "+" : "";
+            pctVsAvg <= -8
+              ? "#34D399"
+              : pctVsAvg >= 8
+                ? "#FB7185"
+                : "#A1A1AA";
+          const pctSign = pctVsAvg > 0 ? "+" : "";
 
           return `
             <div style="min-width:170px">
-              <div style="font-size:10px;color:#8A94A6;font-family:JetBrains Mono,ui-monospace,monospace;">
-                ${formatIstDateTime(iv.validFrom)}
+              <div style="font-size:10px;color:#A1A1AA;">
+                ${formatIstDateTime12h(iv.validFrom)}
               </div>
               <div style="margin-top:4px;display:flex;align-items:baseline;justify-content:space-between;gap:12px;">
-                <span style="font-size:16px;font-weight:600;color:#F5F7FA;font-family:JetBrains Mono,ui-monospace,monospace;">
+                <span style="font-size:16px;font-weight:600;color:#FFFFFF;font-family:JetBrains Mono,ui-monospace,monospace;">
                   ${formatCompactInr(iv.priceInr)}
                 </span>
-                <span style="font-size:11px;font-weight:500;color:${pctColor};font-family:JetBrains Mono,ui-monospace,monospace;">
-                  ${pctSign}${pctVsTypical.toFixed(0)}% vs avg
+                <span style="font-size:11px;font-weight:500;color:${pctColor};">
+                  ${pctSign}${pctVsAvg.toFixed(0)}% vs avg
                 </span>
               </div>
               <div style="margin-top:4px;font-size:11px;color:#D4D4D8;">
-                ${iv.airlineName} <span style="font-family:JetBrains Mono,ui-monospace,monospace;color:#8A94A6;">${iv.flightNumbers}</span>
+                ${iv.airlineName} <span style="color:#A1A1AA;font-family:JetBrains Mono,ui-monospace,monospace;">${iv.flightNumbers}</span>
               </div>
             </div>
           `;
@@ -236,20 +244,20 @@ export function PriceStepChart({
         type: "category",
         boundaryGap: false,
         data: xLabels,
-        axisLine: { lineStyle: { color: "rgba(255,255,255,0.1)" } },
+        axisLine: { lineStyle: { color: "rgba(255,255,255,0.08)" } },
         axisTick: { show: false },
         axisLabel: {
           color: "#71717A",
           fontSize: 10,
-          fontFamily: "JetBrains Mono, ui-monospace, monospace",
           hideOverlap: true,
-          formatter: (val: string) => val.replace(" IST", ""),
+          margin: 12,
         },
       },
       yAxis: {
         type: "value",
-        min: Math.max(0, Math.floor((minVal - yPad) / 100) * 100),
-        max: Math.ceil((maxVal + yPad) / 100) * 100,
+        min: yMin,
+        max: yMax,
+        interval: stepSize,
         splitLine: {
           lineStyle: {
             color: "rgba(255,255,255,0.06)",
@@ -259,50 +267,15 @@ export function PriceStepChart({
         axisLabel: {
           color: "#71717A",
           fontSize: 10,
-          fontFamily: "JetBrains Mono, ui-monospace, monospace",
+          margin: 12,
           formatter: (val: number) => `₹${val.toLocaleString("en-IN")}`,
         },
       },
-      dataZoom: [
-        {
-          type: "inside",
-          start: 0,
-          end: 100,
-        },
-        {
-          type: "slider",
-          height: 22,
-          bottom: 14,
-          borderColor: "rgba(255,255,255,0.08)",
-          backgroundColor: "rgba(8,9,12,0.8)",
-          fillerColor: "rgba(0,184,238,0.14)",
-          handleStyle: {
-            color: "#00B8EE",
-            borderColor: "#08090C",
-          },
-          moveHandleStyle: {
-            color: "rgba(255,255,255,0.22)",
-          },
-          dataBackground: {
-            lineStyle: { color: "rgba(255,255,255,0.18)" },
-            areaStyle: { color: "rgba(255,255,255,0.05)" },
-          },
-          selectedDataBackground: {
-            lineStyle: { color: "#00B8EE" },
-            areaStyle: { color: "rgba(0,184,238,0.12)" },
-          },
-          textStyle: {
-            color: "#71717A",
-            fontSize: 10,
-            fontFamily: "JetBrains Mono, ui-monospace, monospace",
-          },
-        },
-      ],
       series: [
         {
           name: "Typical Low Base",
           type: "line",
-          stack: "slot5-band",
+          stack: "typical-band",
           data: lowBand,
           symbol: "none",
           silent: true,
@@ -314,13 +287,13 @@ export function PriceStepChart({
         {
           name: "Typical Range",
           type: "line",
-          stack: "slot5-band",
+          stack: "typical-band",
           data: bandSpan,
           symbol: "none",
           silent: true,
           lineStyle: { opacity: 0 },
           areaStyle: {
-            color: "rgba(161, 161, 170, 0.08)",
+            color: "rgba(255, 255, 255, 0.045)",
           },
           tooltip: { show: false },
           z: 1,
@@ -340,16 +313,16 @@ export function PriceStepChart({
           },
           areaStyle: {
             color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: "rgba(0,184,238,0.14)" },
+              { offset: 0, color: "rgba(0,184,238,0.16)" },
               { offset: 1, color: "rgba(0,184,238,0.0)" },
             ]),
           },
           z: 4,
           markPoint: {
             symbol: "circle",
-            symbolSize: 9,
+            symbolSize: 8,
             label: { show: false },
-            data: [...dropPoints, ...surgePoints],
+            data: [...dropPoints, ...spikePoints],
           },
           markLine: {
             symbol: ["none", "none"],
@@ -371,13 +344,54 @@ export function PriceStepChart({
       observer.disconnect();
       chart.dispose();
     };
-  }, [route, intervals, anomalies, referenceNowIso]);
+  }, [route, filteredSorted, anomalies, referenceNowIso]);
 
   return (
-    <div
-      ref={containerRef}
-      className="w-full h-[340px] sm:h-[380px]"
-      aria-label={`Price history chart for ${route.origin} to ${route.destination}`}
-    />
+    <div className="space-y-3">
+      {/* Timeframe Pills + Legend */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex items-center gap-0.5 rounded-full bg-white/[0.04] border border-white/[0.08] p-0.5">
+          {TIMEFRAME_OPTIONS.map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              onClick={() => setTimeframe(opt.key)}
+              className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors ${
+                timeframe === opt.key
+                  ? "bg-white/[0.12] text-white"
+                  : "text-zinc-400 hover:text-white"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-400">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-[#00B8EE]" />
+            Fare
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-sm bg-white/[0.14]" />
+            Typical Range
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-[#10B981]" />
+            Price Drop
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-[#F43F5E]" />
+            Price Spike
+          </span>
+        </div>
+      </div>
+
+      <div
+        ref={containerRef}
+        className="w-full h-[320px] sm:h-[360px]"
+        aria-label={`Price history chart for ${route.origin} to ${route.destination}`}
+      />
+    </div>
   );
 }

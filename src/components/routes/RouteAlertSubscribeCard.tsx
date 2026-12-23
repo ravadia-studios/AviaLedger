@@ -14,8 +14,6 @@ interface SubscribeResponse {
   ok?: boolean;
   error?: string;
   emailMasked?: string;
-  targetPriceInr?: number | null;
-  notifyOnDrop?: boolean;
 }
 
 export function RouteAlertSubscribeCard({
@@ -92,30 +90,31 @@ export function RouteAlertSubscribeCard({
   };
 
   return (
-    <section className="glass-panel rounded-xl p-5 flex flex-col justify-between gap-4 h-full">
+    <section className="rounded-2xl bg-[#0A0E15] border border-white/[0.08] p-5 flex flex-col justify-between gap-4 h-full">
       <div className="space-y-4">
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#00B8EE]/30 bg-[#00B8EE]/10 text-[#00B8EE] shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#00B8EE]/30 bg-[#00B8EE]/10 text-[#00B8EE] shrink-0">
               <Bell className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-[#F5F7FA]">
+              <h2 className="text-sm font-semibold text-white">
                 Price Drop Alerts
               </h2>
-              <p className="text-[11px] text-[#8A94A6]">
+              <p className="text-[11px] text-zinc-400">
                 {origin} → {destination}
               </p>
             </div>
           </div>
 
-          <span className="rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-0.5 text-[11px] tabular-nums text-[#8A94A6] shrink-0">
+          <span className="rounded-full border border-white/[0.1] bg-white/[0.04] px-2.5 py-0.5 text-[11px] tabular-nums text-zinc-300 shrink-0">
             {subCount} watching
           </span>
         </div>
 
-        <p className="text-xs leading-relaxed text-[#8A94A6]">
-          Get emailed if this flight drops 10%+, hits a new low, or reaches your target.
+        <p className="text-xs leading-relaxed text-zinc-400">
+          Get emailed if this flight drops 10%+, hits a new low, or reaches your
+          target.
         </p>
 
         <form onSubmit={handleSubmit} className="relative space-y-3.5">
@@ -134,7 +133,7 @@ export function RouteAlertSubscribeCard({
           <div>
             <label
               htmlFor="sub-email"
-              className="block text-xs font-medium text-[#F5F7FA] mb-1.5"
+              className="block text-xs font-medium text-zinc-200 mb-1.5"
             >
               Email address
             </label>
@@ -145,17 +144,17 @@ export function RouteAlertSubscribeCard({
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              className="glass-input h-10 w-full rounded-lg px-3 text-xs"
+              className="glass-input h-10 w-full rounded-xl px-3.5 text-xs"
             />
           </div>
 
           <div>
             <label
               htmlFor="sub-target"
-              className="block text-xs font-medium text-[#F5F7FA] mb-1.5"
+              className="block text-xs font-medium text-zinc-200 mb-1.5"
             >
               Target price in INR{" "}
-              <span className="font-normal text-[#8A94A6]">(optional)</span>
+              <span className="font-normal text-zinc-500">(optional)</span>
             </label>
             <input
               id="sub-target"
@@ -166,16 +165,16 @@ export function RouteAlertSubscribeCard({
               value={targetInput}
               onChange={(e) => setTargetInput(e.target.value)}
               placeholder="e.g. 5500"
-              className="glass-input h-10 w-full rounded-lg px-3 font-mono text-xs tabular-nums"
+              className="glass-input h-10 w-full rounded-xl px-3.5 font-mono text-xs tabular-nums"
             />
           </div>
 
-          <label className="flex items-start gap-2.5 text-xs text-[#8A94A6] cursor-pointer select-none pt-0.5">
+          <label className="flex items-start gap-2.5 text-xs text-zinc-400 cursor-pointer select-none pt-0.5">
             <input
               type="checkbox"
               checked={notifyOnDrop}
               onChange={(e) => setNotifyOnDrop(e.target.checked)}
-              className="mt-0.5 h-4 w-4 rounded border-white/[0.2] bg-[#0A0D14] accent-[#00B8EE] shrink-0"
+              className="mt-0.5 h-4 w-4 rounded border-white/[0.2] bg-[#070A10] accent-[#00B8EE] shrink-0"
             />
             <span>Notify on big drops &amp; new lows</span>
           </label>
@@ -183,7 +182,7 @@ export function RouteAlertSubscribeCard({
           <button
             type="submit"
             disabled={submitting}
-            className="w-full inline-flex items-center justify-center gap-2 h-10 rounded-lg bg-[#00B8EE] hover:bg-[#00CFEB] text-[#05070A] font-semibold text-xs disabled:opacity-60 transition-colors"
+            className="w-full inline-flex items-center justify-center gap-2 h-10 rounded-full bg-[#00B8EE] hover:bg-[#19C7FA] text-[#041016] font-semibold text-xs shadow-[0_0_24px_rgba(0,184,238,0.2)] disabled:opacity-60 transition-colors"
           >
             {submitting ? (
               <>
@@ -197,20 +196,20 @@ export function RouteAlertSubscribeCard({
         </form>
 
         {error && (
-          <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-300">
+          <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-300">
             {error}
           </div>
         )}
 
         {confirmation && (
-          <div className="flex items-start gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-300">
+          <div className="flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-xs text-emerald-300">
             <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
             <span>{confirmation}</span>
           </div>
         )}
       </div>
 
-      <p className="text-[11px] text-[#8A94A6] pt-2 border-t border-white/[0.06]">
+      <p className="text-[11px] text-zinc-500 pt-2 border-t border-white/[0.06]">
         One-click unsubscribe in every alert. No spam.
       </p>
     </section>

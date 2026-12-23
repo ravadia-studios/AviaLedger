@@ -223,8 +223,22 @@ export function computeRouteMetrics(
     referenceIso
   );
 
-  const currentBestInterval =
-    sorted.find((iv) => iv.validTo === null) ?? sorted[sorted.length - 1] ?? null;
+  const activeIntervals = sorted.filter((iv) => iv.validTo === null);
+  let currentBestInterval: PriceInterval | null = null;
+  if (activeIntervals.length > 0) {
+    for (const iv of activeIntervals) {
+      if (
+        !currentBestInterval ||
+        iv.priceInr < currentBestInterval.priceInr ||
+        (iv.priceInr === currentBestInterval.priceInr &&
+          iv.validFrom > currentBestInterval.validFrom)
+      ) {
+        currentBestInterval = iv;
+      }
+    }
+  } else {
+    currentBestInterval = sorted[sorted.length - 1] ?? null;
+  }
 
   const currentPriceInr =
     currentBestInterval?.priceInr ?? route.slot5TypicalInr;
