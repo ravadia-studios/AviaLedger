@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { RoutesProvider, useRoutes } from "@/components/providers/RoutesProvider";
-import { AviaLogoMark, TopNavbar } from "@/components/layout/TopNavbar";
+import { TopNavbar } from "@/components/layout/TopNavbar";
+import { BrandLogo } from "@/components/ui/BrandLogo";
 import { LiveFareTicker } from "@/components/layout/LiveFareTicker";
 import { CommandPalette } from "@/components/layout/CommandPalette";
 import { ScrollProgressBar } from "@/components/ui/MotionPrimitives";
@@ -18,7 +19,9 @@ function AppFooter() {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-8">
           <div className="space-y-3">
             <div className="flex items-center gap-2.5">
-              <AviaLogoMark size={24} />
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#16110D] border border-[#E8D6B3]/15">
+                <BrandLogo size={20} />
+              </span>
               <span className="text-sm font-semibold text-[#F6F1E9]">
                 AviaLedger{" "}
                 <span className="font-normal text-[#74685C]">
