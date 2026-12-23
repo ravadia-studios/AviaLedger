@@ -5,8 +5,8 @@
 @layer base {
   html,
   body {
-    background-color: #08090c;
-    color: #f4f5f7;
+    background-color: #06080d;
+    color: #f5f7fa;
     color-scheme: dark;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -19,15 +19,15 @@
 
 @layer components {
   .glass-panel {
-    @apply bg-[#12141A]/75 backdrop-blur-xl border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)];
+    @apply bg-[#0D1118] border border-white/[0.08] shadow-[0_1px_0_rgba(255,255,255,0.03)_inset];
   }
 
   .glass-panel-interactive {
-    @apply bg-[#12141A]/75 backdrop-blur-xl border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition-colors duration-150 hover:border-white/[0.16];
+    @apply bg-[#0D1118] border border-white/[0.08] shadow-[0_1px_0_rgba(255,255,255,0.03)_inset] transition-colors duration-150 hover:border-white/[0.14];
   }
 
   .glass-input {
-    @apply bg-[#0C0E13]/90 border border-white/[0.09] text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-[#00B8EE]/70 focus:ring-1 focus:ring-[#00B8EE]/40 transition-colors;
+    @apply bg-[#0A0D14] border border-white/[0.1] text-[#F5F7FA] placeholder:text-[#8A94A6]/70 focus:outline-none focus:border-[#00B8EE]/70 focus:ring-1 focus:ring-[#00B8EE]/30 transition-colors;
   }
 
   .tabular-mono {
@@ -35,7 +35,7 @@
   }
 }
 
-/* Subtle custom dark scrollbar */
+/* Subtle dark scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -54,12 +54,12 @@
   background: rgba(255, 255, 255, 0.22);
 }
 
-/* Ensure subtle graph-paper grid backdrop without neon glow */
+/* Clean obsidian backdrop */
 .canvas-grid {
-  background-color: #08090c;
-  background-image:
-    radial-gradient(circle at 20% 0%, rgba(255, 255, 255, 0.025), transparent 42%),
-    linear-gradient(to right, rgba(255, 255, 255, 0.018) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.018) 1px, transparent 1px);
-  background-size: 100% 100%, 48px 48px, 48px 48px;
+  background-color: #06080d;
+  background-image: radial-gradient(
+    ellipse 80% 50% at 50% -20%,
+    rgba(0, 184, 238, 0.045),
+    transparent 60%
+  );
 }

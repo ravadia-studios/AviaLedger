@@ -12,16 +12,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <RoutesProvider>
-      <div className="min-h-screen flex canvas-grid text-zinc-100">
+      <div className="min-h-screen flex canvas-grid text-[#F5F7FA]">
         <Sidebar
           collapsed={sidebarCollapsed}
           onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
           mobileOpen={mobileMenuOpen}
           onCloseMobile={() => setMobileMenuOpen(false)}
         />
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className="flex-1 flex flex-col min-w-0 min-h-screen">
           <TopBar onOpenMobileMenu={() => setMobileMenuOpen(true)} />
-          <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 max-w-[1440px] w-full mx-auto">
+          <main className="flex-1 px-4 sm:px-6 lg:px-8 pt-6 sm:pt-7 pb-10 max-w-[1380px] w-full mx-auto scroll-mt-20">
             {children}
           </main>
         </div>

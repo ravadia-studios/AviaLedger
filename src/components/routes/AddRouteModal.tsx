@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PlaneTakeoff, X } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
 import { addRouteSchema } from "@/lib/validation/routeSchema";
-import { normalizeRouteKey } from "@/lib/format";
 import type { StopsBucket } from "@/lib/types";
 
 const DEFAULT_DEPART_DATE = "2027-01-24";
@@ -43,12 +42,6 @@ export function AddRouteModal() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isAddModalOpen, closeAddModal]);
-
-  const previewRouteKey = useMemo(() => {
-    const o = origin.trim().toUpperCase() || "XXX";
-    const d = destination.trim().toUpperCase() || "YYY";
-    return normalizeRouteKey(o, d, departDate || "YYYY-MM-DD", stopsBucket);
-  }, [origin, destination, departDate, stopsBucket]);
 
   if (!isAddModalOpen) return null;
 
@@ -118,12 +111,12 @@ export function AddRouteModal() {
             <div>
               <h2
                 id="track-route-title"
-                className="text-sm font-semibold text-zinc-100"
+                className="text-sm font-semibold text-[#F5F7FA]"
               >
-                Track New Corridor
+                Track a Flight Route
               </h2>
-              <p className="text-[11px] text-zinc-400">
-                Pinned to POS India (IN) · Raw INR fare
+              <p className="text-[11px] text-[#8A94A6]">
+                Monitor fares automatically in INR
               </p>
             </div>
           </div>
@@ -259,16 +252,6 @@ export function AddRouteModal() {
             )}
           </div>
 
-          {/* Canonical Route Key Preview */}
-          <div className="rounded-lg border border-white/[0.07] bg-[#08090C]/80 px-3 py-2.5">
-            <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-              Canonical route_key
-            </div>
-            <div className="mt-1 font-mono text-[11px] text-[#00B8EE] break-all">
-              {previewRouteKey}
-            </div>
-          </div>
-
           {/* Actions */}
           {errors.form && (
             <p className="text-[11px] text-[#EF4444]">{errors.form}</p>
@@ -287,7 +270,7 @@ export function AddRouteModal() {
               disabled={isSubmitting}
               className="h-9 rounded-lg border border-[#00B8EE]/50 bg-[#00B8EE]/15 px-4 text-xs font-medium text-[#38BDF8] hover:bg-[#00B8EE]/25 disabled:opacity-60 transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
             >
-              {isSubmitting ? "Saving…" : "Add & Open Telemetry"}
+              {isSubmitting ? "Saving…" : "Start Tracking"}
             </button>
           </div>
         </form>

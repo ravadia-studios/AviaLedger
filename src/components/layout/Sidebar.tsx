@@ -5,11 +5,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Activity,
-  LayoutGrid,
   PanelLeftClose,
   PanelLeftOpen,
+  Plane,
   Plus,
-  Radar,
+  TrendingDown,
   X,
 } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
@@ -22,16 +22,16 @@ interface SidebarProps {
 }
 
 const NAV_ITEMS = [
-  { href: "/", label: "Overview", icon: LayoutGrid },
-  { href: "/events", label: "Anomaly Feed", icon: Radar },
-  { href: "/status", label: "Poller Health", icon: Activity },
+  { href: "/", label: "Routes", icon: Plane },
+  { href: "/events", label: "Price Drops", icon: TrendingDown },
+  { href: "/status", label: "System Status", icon: Activity },
 ] as const;
 
 function AviaLogoMark() {
   return (
     <svg
-      width="24"
-      height="24"
+      width="26"
+      height="26"
       viewBox="0 0 24 24"
       fill="none"
       className="shrink-0"
@@ -42,9 +42,9 @@ function AviaLogoMark() {
         y="2"
         width="20"
         height="20"
-        rx="5"
-        fill="#0D1117"
-        stroke="rgba(255,255,255,0.16)"
+        rx="6"
+        fill="#0D1118"
+        stroke="rgba(255,255,255,0.14)"
         strokeWidth="1"
       />
       <path
@@ -66,11 +66,7 @@ export function Sidebar({
   onCloseMobile,
 }: SidebarProps) {
   const pathname = usePathname();
-  const { openAddModal, allAnomalies, dataSource } = useRoutes();
-
-  const recentDropsCount = allAnomalies.filter(
-    (a) => a.type === "ERROR_FARE" || a.type === "GENUINE_DROP"
-  ).length;
+  const { openAddModal, dataSource } = useRoutes();
 
   const isNavActive = (href: string) => {
     if (href === "/") return pathname === "/" || pathname.startsWith("/route/");
@@ -78,7 +74,7 @@ export function Sidebar({
   };
 
   const sidebarContent = (isMobile: boolean) => (
-    <div className="flex h-full flex-col justify-between bg-[#0E1016]/85 backdrop-blur-xl border-r border-white/[0.08] shadow-[inset_-1px_0_0_rgba(255,255,255,0.03)]">
+    <div className="flex h-full flex-col justify-between bg-[#0A0D14] border-r border-white/[0.08]">
       <div>
         {/* Brand Header */}
         <div className="flex h-16 items-center justify-between px-4 border-b border-white/[0.07]">
@@ -90,11 +86,11 @@ export function Sidebar({
             <AviaLogoMark />
             {(!collapsed || isMobile) && (
               <div className="min-w-0">
-                <div className="text-sm font-semibold tracking-tight text-zinc-100 leading-none">
+                <div className="text-sm font-semibold tracking-tight text-[#F5F7FA] leading-none">
                   AviaLedger
                 </div>
-                <div className="mt-1 text-[10px] font-medium tracking-[0.14em] text-zinc-500 uppercase leading-none">
-                  Ravadia Studios
+                <div className="mt-1 text-[10px] text-[#8A94A6] leading-none">
+                  by Ravadia Studios
                 </div>
               </div>
             )}
@@ -104,7 +100,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={onCloseMobile}
-              className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100 transition-colors"
+              className="rounded-lg p-1.5 text-[#8A94A6] hover:bg-white/[0.06] hover:text-[#F5F7FA] transition-colors"
               aria-label="Close navigation menu"
             >
               <X className="h-4 w-4" />
@@ -113,7 +109,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={onToggleCollapse}
-              className="hidden lg:inline-flex rounded-lg p-1.5 text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200 transition-colors"
+              className="hidden lg:inline-flex rounded-lg p-1.5 text-[#8A94A6] hover:bg-white/[0.06] hover:text-[#F5F7FA] transition-colors"
               aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
               title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
             >
@@ -127,14 +123,14 @@ export function Sidebar({
         </div>
 
         {/* Primary Action Button */}
-        <div className="p-3">
+        <div className="p-3.5">
           <button
             type="button"
             onClick={() => {
               if (isMobile) onCloseMobile();
               openAddModal();
             }}
-            className={`w-full inline-flex items-center justify-center gap-2 rounded-lg border border-[#00B8EE]/45 bg-[#00B8EE]/12 hover:bg-[#00B8EE]/20 text-[#38BDF8] font-medium text-xs transition-colors shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] ${
+            className={`w-full inline-flex items-center justify-center gap-2 rounded-lg bg-[#00B8EE] hover:bg-[#00CFEB] text-[#05070A] font-semibold text-xs transition-colors ${
               collapsed && !isMobile ? "h-9 px-0" : "h-9 px-3"
             }`}
             title="Track Route"
@@ -154,11 +150,11 @@ export function Sidebar({
                 href={href}
                 onClick={isMobile ? onCloseMobile : undefined}
                 title={collapsed && !isMobile ? label : undefined}
-                className={`relative flex items-center gap-3 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors ${
+                className={`relative flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors ${
                   active
-                    ? "bg-white/[0.06] text-zinc-100 border border-white/[0.08] shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]"
-                    : "text-zinc-400 border border-transparent hover:bg-white/[0.03] hover:text-zinc-200"
-                } ${collapsed && !isMobile ? "justify-center" : ""}`}
+                    ? "bg-white/[0.06] text-[#F5F7FA] border border-white/[0.08]"
+                    : "text-[#8A94A6] border border-transparent hover:bg-white/[0.03] hover:text-[#F5F7FA]"
+                } ${collapsed && !isMobile ? "justify-center px-0" : ""}`}
               >
                 {active && (
                   <span
@@ -168,16 +164,11 @@ export function Sidebar({
                 )}
                 <Icon
                   className={`h-4 w-4 shrink-0 ${
-                    active ? "text-[#00B8EE]" : "text-zinc-400"
+                    active ? "text-[#00B8EE]" : "text-[#8A94A6]"
                   }`}
                 />
                 {(!collapsed || isMobile) && (
                   <span className="flex-1 truncate">{label}</span>
-                )}
-                {(!collapsed || isMobile) && href === "/events" && recentDropsCount > 0 && (
-                  <span className="rounded bg-[#10B981]/15 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#10B981] border border-[#10B981]/25">
-                    {recentDropsCount}
-                  </span>
                 )}
               </Link>
             );
@@ -185,31 +176,24 @@ export function Sidebar({
         </nav>
       </div>
 
-      {/* Footer Info */}
-      <div className="p-3 border-t border-white/[0.07]">
+      {/* Minimal One-Line Footer */}
+      <div className="px-4 py-3.5 border-t border-white/[0.07]">
         {!collapsed || isMobile ? (
-          <div className="rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2.5">
-            <div className="flex items-center justify-between text-[11px] text-zinc-400">
-              <span>Market POS</span>
-              <span className="font-mono text-zinc-200">IN · INR</span>
-            </div>
-            <div className="mt-1 flex items-center justify-between text-[11px] text-zinc-500">
-              <span>Database</span>
-              {dataSource === "neon" ? (
-                <span className="inline-flex items-center gap-1 rounded bg-[#10B981]/12 border border-[#10B981]/30 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#34D399]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#10B981]" />
-                  LIVE DB
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded bg-white/[0.04] border border-white/[0.09] px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-400">
-                  MOCK
-                </span>
-              )}
-            </div>
+          <div className="flex items-center gap-2 text-[11px] text-[#8A94A6]">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                dataSource === "neon" ? "bg-[#10B981]" : "bg-[#8A94A6]"
+              }`}
+            />
+            <span>{dataSource === "neon" ? "Live · INR" : "Preview · INR"}</span>
           </div>
         ) : (
-          <div className="text-center font-mono text-[10px] text-zinc-500">
-            INR
+          <div className="flex justify-center" title="Live · INR">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                dataSource === "neon" ? "bg-[#10B981]" : "bg-[#8A94A6]"
+              }`}
+            />
           </div>
         )}
       </div>
@@ -218,20 +202,18 @@ export function Sidebar({
 
   return (
     <>
-      {/* Desktop Fixed Rail */}
       <aside
-        className={`hidden lg:block shrink-0 transition-[width] duration-200 ease-out sticky top-0 h-screen z-30 ${
-          collapsed ? "w-[72px]" : "w-[232px]"
+        className={`hidden lg:block shrink-0 transition-[width] duration-200 ease-out sticky top-0 h-screen z-40 ${
+          collapsed ? "w-[72px]" : "w-[228px]"
         }`}
       >
         {sidebarContent(false)}
       </aside>
 
-      {/* Mobile Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div
-            className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/75 backdrop-blur-sm"
             onClick={onCloseMobile}
             aria-hidden="true"
           />

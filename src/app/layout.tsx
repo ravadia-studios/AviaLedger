@@ -3,9 +3,9 @@ import "@/app/globals.css";
 import { AppShell } from "@/components/layout/AppShell";
 
 export const metadata: Metadata = {
-  title: "AviaLedger — Historical Flight Price Tracker | Ravadia Studios",
+  title: "AviaLedger — Flight Fare Tracker & Price Drop Alerts",
   description:
-    "Zero-cost multi-user historical flight price tracker pinned to India POS (INR) with SCD Type 2 fare intervals and rolling MAD anomaly detection.",
+    "Automatic flight fare monitoring and email price-drop alerts in INR by Ravadia Studios.",
 };
 
 export default function RootLayout({
@@ -15,7 +15,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="dark">
-      <body className="font-sans antialiased bg-[#08090C] text-zinc-100 selection:bg-[#00B8EE]/30 selection:text-white">
+      <body className="font-sans antialiased bg-[#06080D] text-[#F5F7FA] selection:bg-[#00B8EE]/30 selection:text-white">
         <AppShell>{children}</AppShell>
       </body>
     </html>

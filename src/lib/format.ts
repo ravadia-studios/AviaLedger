@@ -116,6 +116,71 @@ export function formatSourceLayerBadge(
   }
 }
 
+export interface PriceVerdict {
+  label: "Good Deal" | "Fair Price" | "Price High";
+  tone: "emerald" | "neutral" | "rose";
+  advice: string;
+}
+
+export function computePriceVerdict(
+  currentPriceInr: number,
+  typicalLowInr: number,
+  typicalHighInr: number
+): PriceVerdict {
+  if (typicalLowInr > 0 && currentPriceInr < typicalLowInr) {
+    return {
+      label: "Good Deal",
+      tone: "emerald",
+      advice: "Below typical range — good time to book",
+    };
+  }
+  if (typicalHighInr > 0 && currentPriceInr > typicalHighInr) {
+    return {
+      label: "Price High",
+      tone: "rose",
+      advice: "Above average — set an alert to wait for a drop",
+    };
+  }
+  return {
+    label: "Fair Price",
+    tone: "neutral",
+    advice: "Within normal range for this route",
+  };
+}
+
+export function formatRelativeTime(iso: string | null | undefined): string {
+  if (!iso) return "just now";
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return "recently";
+  const diffSec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+  if (diffSec < 60) return "just now";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  return `${diffDay}d ago`;
+}
+
+export function formatDepartureCountdown(isoDate: string): {
+  label: string;
+  isPast: boolean;
+} {
+  const target = new Date(`${isoDate}T00:00:00+05:30`);
+  if (Number.isNaN(target.getTime())) return { label: "", isPast: false };
+  const nowIst = new Date();
+  const todayStart = new Date(
+    nowIst.getFullYear(),
+    nowIst.getMonth(),
+    nowIst.getDate()
+  ).getTime();
+  const diffDays = Math.round((target.getTime() - todayStart) / 86400000);
+  if (diffDays < 0) return { label: "Departed", isPast: true };
+  if (diffDays === 0) return { label: "Today", isPast: false };
+  if (diffDays === 1) return { label: "Tomorrow", isPast: false };
+  return { label: `In ${diffDays} days`, isPast: false };
+}
+
 export function formatDisplayDate(isoDate: string): string {
   const d = new Date(`${isoDate}T00:00:00+05:30`);
   if (Number.isNaN(d.getTime())) return isoDate;

@@ -61,7 +61,7 @@ export function FlightLookupBar() {
     e.preventDefault();
     const trimmed = code.trim();
     if (!trimmed) {
-      setError("Enter a flight number (e.g. EK 501 or AI 101).");
+      setError("Enter a flight number, like EK501 or 6E320.");
       setResult(null);
       return;
     }
@@ -75,13 +75,13 @@ export function FlightLookupBar() {
       const data = (await res.json()) as LookupResponse;
       if (!res.ok || !data.ok) {
         setResult(null);
-        setError(data.error ?? "Flight route lookup failed.");
+        setError(data.error ?? "We couldn't find that flight number.");
         return;
       }
       setResult(data);
     } catch {
       setResult(null);
-      setError("Network error while looking up flight number.");
+      setError("Unable to look up that flight right now. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -98,8 +98,7 @@ export function FlightLookupBar() {
       routes.find((r) => r.routeId === match.routeId) ??
       routes.find(
         (r) =>
-          r.origin === match.origin &&
-          r.destination === match.destination
+          r.origin === match.origin && r.destination === match.destination
       );
     if (found) {
       router.push(`/route/${found.slug}`);
@@ -112,37 +111,37 @@ export function FlightLookupBar() {
   const primaryMatch = matches[0] ?? null;
 
   return (
-    <section className="glass-panel rounded-xl p-3.5 space-y-3">
+    <section className="glass-panel rounded-xl p-4 space-y-3">
       <form
         onSubmit={handleSubmit}
-        className="flex flex-col sm:flex-row sm:items-center gap-2.5"
+        className="flex flex-col sm:flex-row sm:items-center gap-3"
       >
         <div className="flex items-center gap-2 shrink-0">
-          <Plane className="h-3.5 w-3.5 text-[#00B8EE]" />
+          <Plane className="h-4 w-4 text-[#00B8EE]" />
           <label
             htmlFor="flight-lookup-input"
-            className="text-[11px] font-medium uppercase tracking-wider text-zinc-400"
+            className="text-xs font-medium text-[#F5F7FA]"
           >
-            Flight Number Lookup
+            Look up a flight number
           </label>
         </div>
 
-        <div className="relative flex-1 max-w-xs">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-zinc-500" />
+        <div className="relative flex-1 sm:max-w-xs">
+          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#8A94A6]" />
           <input
             id="flight-lookup-input"
             type="text"
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            placeholder="e.g. EK 501, AI 101, 6E 1453"
-            className="glass-input h-8 w-full rounded-lg pl-8 pr-8 font-mono text-xs uppercase tracking-wider"
+            placeholder="e.g. EK501, 6E320, AI101"
+            className="glass-input h-9 w-full rounded-lg pl-9 pr-8 text-xs font-mono uppercase tracking-wider placeholder:font-sans placeholder:normal-case placeholder:tracking-normal"
           />
           {(code || result || error) && (
             <button
               type="button"
               onClick={handleClear}
               aria-label="Clear lookup"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-200 transition-colors"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8A94A6] hover:text-[#F5F7FA] transition-colors"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -152,51 +151,51 @@ export function FlightLookupBar() {
         <button
           type="submit"
           disabled={loading}
-          className="inline-flex items-center justify-center gap-1.5 h-8 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 text-xs font-medium text-zinc-200 hover:bg-white/[0.08] disabled:opacity-60 transition-colors shrink-0"
+          className="inline-flex items-center justify-center gap-1.5 h-9 rounded-lg border border-white/[0.12] bg-white/[0.04] px-4 text-xs font-medium text-[#F5F7FA] hover:bg-white/[0.08] disabled:opacity-60 transition-colors shrink-0"
         >
           {loading ? (
             <>
               <Loader2 className="h-3.5 w-3.5 animate-spin text-[#00B8EE]" />
-              Looking up…
+              Checking…
             </>
           ) : (
             "Lookup"
           )}
         </button>
 
-        <span className="hidden md:inline text-[11px] text-zinc-500 sm:ml-auto">
-          Resolves via ADSBDB &amp; matches tracked Neon corridors
+        <span className="hidden md:inline text-[11px] text-[#8A94A6] sm:ml-auto">
+          Find the route and start tracking fares instantly
         </span>
       </form>
 
       {error && (
-        <div className="rounded-lg border border-[#EF4444]/30 bg-[#EF4444]/10 px-3 py-2 text-xs text-[#FCA5A5]">
+        <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
           {error}
         </div>
       )}
 
       {result && origin && destination && (
-        <div className="rounded-lg border border-white/[0.08] bg-white/[0.02] px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="rounded-lg border border-white/[0.08] bg-[#0A0D14] px-4 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="rounded border border-[#00B8EE]/35 bg-[#00B8EE]/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#38BDF8]">
-                {result.flight?.callsignIata ?? result.flight?.callsign ?? result.query}
+              <span className="rounded-md border border-[#00B8EE]/30 bg-[#00B8EE]/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-[#00CFEB]">
+                {result.flight?.callsignIata ??
+                  result.flight?.callsign ??
+                  result.query}
               </span>
-              <span className="font-medium text-zinc-200">
-                {result.airline?.name ?? "Unknown Airline"}
+              <span className="font-medium text-[#F5F7FA]">
+                {result.airline?.name ?? "Airline"}
               </span>
-              <span className="text-zinc-600">·</span>
-              <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-zinc-100">
+              <span className="text-[#8A94A6]/50">·</span>
+              <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-[#F5F7FA]">
                 {origin.iata}
-                <ArrowRight className="h-3 w-3 text-zinc-500" />
+                <ArrowRight className="h-3 w-3 text-[#8A94A6]" />
                 {destination.iata}
               </span>
             </div>
-            <p className="mt-1 text-[11px] text-zinc-400 truncate">
-              {origin.city ?? origin.name ?? origin.iata}
-              {origin.name ? ` (${origin.name})` : ""} →{" "}
+            <p className="mt-1 text-xs text-[#8A94A6] truncate">
+              {origin.city ?? origin.name ?? origin.iata} →{" "}
               {destination.city ?? destination.name ?? destination.iata}
-              {destination.name ? ` (${destination.name})` : ""}
             </p>
           </div>
 
@@ -204,40 +203,30 @@ export function FlightLookupBar() {
             <div className="flex flex-wrap items-center gap-3 shrink-0">
               <div className="text-left lg:text-right">
                 <div className="flex items-center lg:justify-end gap-2">
-                  <span className="rounded border border-[#10B981]/35 bg-[#10B981]/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-[#34D399]">
-                    Tracked
+                  <span className="rounded-md bg-emerald-500/12 border border-emerald-500/25 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                    Already tracked
                   </span>
-                  <span className="font-mono text-sm font-semibold tabular-nums text-zinc-100">
+                  <span className="font-mono text-sm font-semibold tabular-nums text-[#F5F7FA]">
                     {primaryMatch.currentPriceInr !== null
                       ? formatCompactInr(primaryMatch.currentPriceInr)
                       : "—"}
                   </span>
                 </div>
-                <div className="mt-0.5 font-mono text-[10px] tabular-nums text-zinc-400">
-                  Low{" "}
-                  {primaryMatch.historicalLowInr !== null
-                    ? formatCompactInr(primaryMatch.historicalLowInr)
-                    : "—"}{" "}
-                  · High{" "}
-                  {primaryMatch.historicalHighInr !== null
-                    ? formatCompactInr(primaryMatch.historicalHighInr)
-                    : "—"}{" "}
-                  · {formatDisplayDate(primaryMatch.departDate)}
+                <div className="mt-0.5 text-[11px] text-[#8A94A6] tabular-nums">
+                  Departs {formatDisplayDate(primaryMatch.departDate)}
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => handleJumpToMatch(primaryMatch)}
-                className="h-8 rounded-lg border border-[#00B8EE]/45 bg-[#00B8EE]/12 px-3 text-xs font-medium text-[#38BDF8] hover:bg-[#00B8EE]/20 transition-colors"
+                className="h-8 rounded-lg bg-[#00B8EE] px-3.5 text-xs font-semibold text-[#05070A] hover:bg-[#00CFEB] transition-colors"
               >
-                Open Route
+                View route →
               </button>
             </div>
           ) : (
             <div className="flex items-center gap-2.5 shrink-0">
-              <span className="rounded border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-400">
-                Not tracked yet
-              </span>
+              <span className="text-[11px] text-[#8A94A6]">Not tracked yet</span>
               <button
                 type="button"
                 onClick={() =>
@@ -246,10 +235,10 @@ export function FlightLookupBar() {
                     destination: destination.iata,
                   })
                 }
-                className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-[#00B8EE]/45 bg-[#00B8EE]/12 px-3 text-xs font-medium text-[#38BDF8] hover:bg-[#00B8EE]/20 transition-colors"
+                className="inline-flex items-center gap-1.5 h-8 rounded-lg bg-[#00B8EE] px-3.5 text-xs font-semibold text-[#05070A] hover:bg-[#00CFEB] transition-colors"
               >
                 <Plus className="h-3.5 w-3.5" />
-                Track {origin.iata}–{destination.iata}
+                Track this route
               </button>
             </div>
           )}

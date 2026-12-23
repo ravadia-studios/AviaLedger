@@ -1,354 +1,328 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  Activity,
+  ArrowDown,
   ArrowRight,
-  ChevronRight,
+  ArrowUp,
+  Bell,
   Plus,
-  Route,
-  SlidersHorizontal,
-  TrendingDown,
-  Zap,
 } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
 import { FlightLookupBar } from "@/components/routes/FlightLookupBar";
-import { PollerStatusStrip } from "@/components/routes/PollerStatusStrip";
-import { RecentAlertsPanel } from "@/components/routes/RecentAlertsPanel";
+import { ActivityAccordion } from "@/components/routes/ActivityAccordion";
 import {
-  DeviationPill,
-  KpiCard,
-  SignalBadge,
-  Sparkline,
-  StopsBadge,
-} from "@/components/ui/Badges";
-import {
+  computePriceVerdict,
   formatCompactInr,
+  formatDepartureCountdown,
   formatDisplayDate,
-  formatDuration,
-  formatIstDateTime,
-  formatIstDateTime12h,
-  formatSignedPct,
-  formatSourceLayerBadge,
+  formatRelativeTime,
+  formatStopsLabel,
 } from "@/lib/format";
-import type { StopsBucket } from "@/lib/types";
+
+interface HealthRecentPoll {
+  route: string;
+  departDate: string;
+  status: string;
+  latencyMs: number;
+  polledAt: string;
+}
+
+interface HealthSummaryResponse {
+  ok: boolean;
+  counts?: {
+    trackedRoutes: number;
+    priceIntervals: number;
+    pollRuns: number;
+    alertsSent?: number;
+    activeSubscriptions?: number;
+  };
+  recentPolls?: HealthRecentPoll[];
+}
+
+function VerdictPill({
+  label,
+  tone,
+}: {
+  label: "Good Deal" | "Fair Price" | "Price High";
+  tone: "emerald" | "neutral" | "rose";
+}) {
+  const styles =
+    tone === "emerald"
+      ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
+      : tone === "rose"
+        ? "border-rose-500/30 bg-rose-500/12 text-rose-300"
+        : "border-white/[0.1] bg-white/[0.04] text-[#8A94A6]";
+
+  return (
+    <span
+      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap ${styles}`}
+    >
+      {label}
+    </span>
+  );
+}
+
+function TrendChip({ pct }: { pct: number }) {
+  const rounded = Math.round(Math.abs(pct));
+  if (pct <= -3) {
+    return (
+      <span className="inline-flex items-center gap-0.5 text-[11px] font-medium tabular-nums text-emerald-400">
+        <ArrowDown className="h-3 w-3" />
+        {rounded}%
+      </span>
+    );
+  }
+  if (pct >= 3) {
+    return (
+      <span className="inline-flex items-center gap-0.5 text-[11px] font-medium tabular-nums text-rose-400">
+        <ArrowUp className="h-3 w-3" />
+        {rounded}%
+      </span>
+    );
+  }
+  return (
+    <span className="text-[11px] font-medium text-[#8A94A6]">Steady</span>
+  );
+}
 
 export default function OverviewPage() {
   const router = useRouter();
-  const {
-    routes,
-    metricsByRouteId,
-    allAnomalies,
-    pollRuns,
-    searchQuery,
-    setSearchQuery,
-    openAddModal,
-    referenceNowIso,
-  } = useRoutes();
+  const { routes, metricsByRouteId, searchQuery, openAddModal } = useRoutes();
 
-  const [originFilter, setOriginFilter] = useState("");
-  const [destFilter, setDestFilter] = useState("");
-  const [stopsFilter, setStopsFilter] = useState<"ALL" | StopsBucket>("ALL");
+  const [health, setHealth] = useState<HealthSummaryResponse | null>(null);
+  const [healthLoading, setHealthLoading] = useState(false);
+
+  const loadHealth = useCallback(async () => {
+    setHealthLoading(true);
+    try {
+      const res = await fetch("/api/health?detail=1", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = (await res.json()) as HealthSummaryResponse;
+      if (json.ok) setHealth(json);
+    } catch {
+      // keep last snapshot
+    } finally {
+      setHealthLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadHealth();
+  }, [loadHealth]);
 
   const filteredRoutes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const o = originFilter.trim().toUpperCase();
-    const d = destFilter.trim().toUpperCase();
-
+    if (!q) return routes;
     return routes.filter((route) => {
-      if (o && !route.origin.includes(o)) return false;
-      if (d && !route.destination.includes(d)) return false;
-      if (stopsFilter !== "ALL" && route.stopsBucket !== stopsFilter) {
-        return false;
-      }
-
-      if (q) {
-        const metrics = metricsByRouteId.get(route.routeId);
-        const carrier = metrics?.currentBestInterval?.airlineName.toLowerCase() ?? "";
-        const carrierCode = metrics?.currentBestInterval?.airlineCode.toLowerCase() ?? "";
-        const flightNo = metrics?.currentBestInterval?.flightNumbers.toLowerCase() ?? "";
-        const haystack = [
-          route.origin,
-          route.destination,
-          route.originCity,
-          route.destinationCity,
-          `${route.origin}-${route.destination}`,
-          carrier,
-          carrierCode,
-          flightNo,
-        ]
-          .join(" ")
-          .toLowerCase();
-        if (!haystack.includes(q)) return false;
-      }
-
-      return true;
+      const metrics = metricsByRouteId.get(route.routeId);
+      const carrier =
+        metrics?.currentBestInterval?.airlineName.toLowerCase() ?? "";
+      const carrierCode =
+        metrics?.currentBestInterval?.airlineCode.toLowerCase() ?? "";
+      const flightNo =
+        metrics?.currentBestInterval?.flightNumbers.toLowerCase() ?? "";
+      const haystack = [
+        route.origin,
+        route.destination,
+        route.originCity,
+        route.destinationCity,
+        `${route.origin}-${route.destination}`,
+        `${route.origin} ${route.destination}`,
+        carrier,
+        carrierCode,
+        flightNo,
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
     });
-  }, [routes, metricsByRouteId, searchQuery, originFilter, destFilter, stopsFilter]);
+  }, [routes, metricsByRouteId, searchQuery]);
 
   const kpis = useMemo(() => {
-    const refMs = new Date(referenceNowIso).getTime();
-    const dayAgoMs = refMs - 86400000;
-
-    const drops24h = allAnomalies.filter((a) => {
-      if (a.type !== "ERROR_FARE" && a.type !== "GENUINE_DROP") return false;
-      return new Date(a.startedAt).getTime() >= dayAgoMs;
-    }).length;
-
-    // Fallback to total verified drops if seeded timeline puts drops earlier in the 28d window
-    const totalVerifiedDrops = allAnomalies.filter(
-      (a) => a.type === "ERROR_FARE" || a.type === "GENUINE_DROP"
-    ).length;
-
-    let bestSavingsInr = 0;
-    let bestSavingsPct = 0;
-    let bestSavingsPair = "—";
+    let upcoming = 0;
+    let departed = 0;
+    let lowestFare = Number.POSITIVE_INFINITY;
+    let lowestPair = "—";
+    let routeSubsSum = 0;
 
     for (const route of routes) {
+      const countdown = formatDepartureCountdown(route.departDate);
+      if (countdown.isPast) departed += 1;
+      else upcoming += 1;
+
+      routeSubsSum += route.alertSubscriberCount ?? 0;
+
       const m = metricsByRouteId.get(route.routeId);
-      if (m && m.maxSavingsInr > bestSavingsInr) {
-        bestSavingsInr = m.maxSavingsInr;
-        bestSavingsPct = m.maxSavingsPct;
-        bestSavingsPair = `${route.origin}-${route.destination}`;
+      if (m && m.currentPriceInr > 0 && m.currentPriceInr < lowestFare) {
+        lowestFare = m.currentPriceInr;
+        lowestPair = `${route.origin} → ${route.destination}`;
       }
     }
 
-    const okCount = pollRuns.filter((p) => p.status === "OK").length;
-    const successRate =
-      pollRuns.length > 0 ? (okCount / pollRuns.length) * 100 : 100;
+    const recentPolls = health?.recentPolls ?? [];
+    const latestThree = recentPolls.slice(0, 3);
+    const okCount = latestThree.filter(
+      (p) => p.status.toLowerCase() === "ok"
+    ).length;
+    const isHealthy =
+      latestThree.length === 0 ? true : okCount === latestThree.length;
 
     return {
-      trackedCount: routes.length,
-      dropsDisplay: drops24h > 0 ? drops24h : totalVerifiedDrops,
-      dropsSubtext:
-        drops24h > 0
-          ? `${totalVerifiedDrops} total across rolling history`
-          : `0 in last 24h · ${totalVerifiedDrops} verified in window`,
-      bestSavingsInr,
-      bestSavingsPct,
-      bestSavingsPair,
-      successRate,
-      okCount,
-      totalPolls: pollRuns.length,
+      totalRoutes: routes.length,
+      upcoming,
+      departed,
+      lowestFare: Number.isFinite(lowestFare) ? lowestFare : null,
+      lowestPair,
+      activeSubscribers:
+        health?.counts?.activeSubscriptions ?? routeSubsSum,
+      isHealthy,
+      lastPolledAt: recentPolls[0]?.polledAt ?? null,
     };
-  }, [routes, metricsByRouteId, allAnomalies, pollRuns, referenceNowIso]);
-
-  const hasFilters =
-    originFilter.trim() !== "" ||
-    destFilter.trim() !== "" ||
-    stopsFilter !== "ALL" ||
-    searchQuery.trim() !== "";
+  }, [routes, metricsByRouteId, health]);
 
   return (
     <div className="space-y-6">
-      {/* Page Title */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-100">
-            Corridor Overview
+          <h1 className="text-2xl font-semibold tracking-tight text-[#F5F7FA]">
+            Tracked Flights
           </h1>
-          <p className="mt-1 text-xs text-zinc-400">
-            Live SCD Type 2 fare ledger pinned to Google Flights India POS (INR) with trailing 168h MAD detection.
+          <p className="mt-1 text-sm text-[#8A94A6]">
+            Automatic fare monitoring and email price-drop alerts in INR.
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => openAddModal()}
-          className="inline-flex items-center justify-center gap-2 self-start sm:self-auto h-9 rounded-lg border border-[#00B8EE]/45 bg-[#00B8EE]/12 px-3.5 text-xs font-medium text-[#38BDF8] hover:bg-[#00B8EE]/20 transition-colors"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Track Route
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => void loadHealth()}
+            className="inline-flex items-center gap-2 h-9 rounded-lg border border-white/[0.08] bg-[#0D1118] px-3 text-xs text-[#8A94A6] hover:text-[#F5F7FA] hover:border-white/[0.14] transition-colors"
+            title="Refresh live tracking status"
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                kpis.isHealthy ? "bg-[#10B981]" : "bg-amber-400"
+              }`}
+            />
+            <span>
+              Last checked{" "}
+              {kpis.lastPolledAt ? formatRelativeTime(kpis.lastPolledAt) : "—"}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openAddModal()}
+            className="inline-flex items-center justify-center gap-2 h-9 rounded-lg bg-[#00B8EE] px-4 text-xs font-semibold text-[#05070A] hover:bg-[#00CFEB] transition-colors"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Track Route
+          </button>
+        </div>
       </div>
 
-      {/* Live Poller Status Strip */}
-      <PollerStatusStrip />
+      {/* 4 Clean KPI Cards */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="glass-panel rounded-xl p-4 sm:p-5 space-y-2">
+          <div className="text-xs font-medium text-[#8A94A6]">
+            Tracked Routes
+          </div>
+          <div className="font-mono text-2xl font-semibold tabular-nums text-[#F5F7FA]">
+            {kpis.totalRoutes}
+          </div>
+          <div className="text-xs text-[#8A94A6]">
+            {kpis.departed > 0
+              ? `${kpis.upcoming} upcoming · ${kpis.departed} departed`
+              : `${kpis.upcoming} upcoming`}
+          </div>
+        </div>
 
-      {/* Inline Glass Route Search & Filter Bar */}
-      <section className="glass-panel rounded-xl p-3.5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
-          <div className="lg:col-span-2">
-            <label
-              htmlFor="filter-origin"
-              className="block text-[10px] font-medium uppercase tracking-wider text-zinc-500 mb-1"
-            >
-              Origin IATA
-            </label>
-            <input
-              id="filter-origin"
-              type="text"
-              maxLength={3}
-              value={originFilter}
-              onChange={(e) => setOriginFilter(e.target.value.toUpperCase())}
-              placeholder="ALL"
-              className="glass-input h-9 w-full rounded-lg px-3 font-mono text-xs uppercase tracking-wider"
+        <div className="glass-panel rounded-xl p-4 sm:p-5 space-y-2">
+          <div className="text-xs font-medium text-[#8A94A6]">
+            Lowest Current Fare
+          </div>
+          <div className="font-mono text-2xl font-semibold tabular-nums text-emerald-400">
+            {kpis.lowestFare !== null ? formatCompactInr(kpis.lowestFare) : "—"}
+          </div>
+          <div className="text-xs font-mono text-[#8A94A6]">
+            {kpis.lowestPair}
+          </div>
+        </div>
+
+        <div className="glass-panel rounded-xl p-4 sm:p-5 space-y-2">
+          <div className="text-xs font-medium text-[#8A94A6]">
+            Active Alert Subscribers
+          </div>
+          <div className="font-mono text-2xl font-semibold tabular-nums text-[#F5F7FA]">
+            {kpis.activeSubscribers}
+          </div>
+          <div className="text-xs text-[#8A94A6]">
+            {kpis.activeSubscribers === 1
+              ? "1 verified email alert"
+              : `${kpis.activeSubscribers} verified email alerts`}
+          </div>
+        </div>
+
+        <div className="glass-panel rounded-xl p-4 sm:p-5 space-y-2">
+          <div className="text-xs font-medium text-[#8A94A6]">
+            Tracking Status
+          </div>
+          <div className="flex items-center gap-2">
+            <span
+              className={`h-2 w-2 rounded-full ${
+                kpis.isHealthy ? "bg-[#10B981]" : "bg-amber-400"
+              }`}
             />
-          </div>
-
-          <div className="lg:col-span-2">
-            <label
-              htmlFor="filter-dest"
-              className="block text-[10px] font-medium uppercase tracking-wider text-zinc-500 mb-1"
+            <span
+              className={`text-xl font-semibold tracking-tight ${
+                kpis.isHealthy ? "text-emerald-400" : "text-amber-300"
+              }`}
             >
-              Destination IATA
-            </label>
-            <input
-              id="filter-dest"
-              type="text"
-              maxLength={3}
-              value={destFilter}
-              onChange={(e) => setDestFilter(e.target.value.toUpperCase())}
-              placeholder="ALL"
-              className="glass-input h-9 w-full rounded-lg px-3 font-mono text-xs uppercase tracking-wider"
-            />
+              {kpis.isHealthy ? "Healthy" : "Checking"}
+            </span>
           </div>
-
-          <div className="lg:col-span-3">
-            <label
-              htmlFor="filter-stops"
-              className="block text-[10px] font-medium uppercase tracking-wider text-zinc-500 mb-1"
-            >
-              Stops Filter
-            </label>
-            <select
-              id="filter-stops"
-              value={stopsFilter}
-              onChange={(e) =>
-                setStopsFilter(e.target.value as "ALL" | StopsBucket)
-              }
-              className="glass-input h-9 w-full rounded-lg px-3 text-xs bg-[#0C0E13]"
-            >
-              <option value="ALL">Any (All Tracked)</option>
-              <option value="NONSTOP">Nonstop Only</option>
-              <option value="ONE_STOP">1-Stop Only</option>
-              <option value="ANY">Flexible Stops</option>
-            </select>
-          </div>
-
-          <div className="lg:col-span-3">
-            <label
-              htmlFor="filter-inline-search"
-              className="block text-[10px] font-medium uppercase tracking-wider text-zinc-500 mb-1"
-            >
-              Search Corridor / Carrier
-            </label>
-            <input
-              id="filter-inline-search"
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="DEL-BOM, IndiGo, 6E..."
-              className="glass-input h-9 w-full rounded-lg px-3 text-xs"
-            />
-          </div>
-
-          <div className="lg:col-span-2 flex items-center justify-end gap-2">
-            {hasFilters ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setOriginFilter("");
-                  setDestFilter("");
-                  setStopsFilter("ALL");
-                  setSearchQuery("");
-                }}
-                className="h-9 w-full rounded-lg border border-white/[0.1] bg-white/[0.03] px-3 text-xs font-medium text-zinc-300 hover:bg-white/[0.07] transition-colors"
-              >
-                Reset Filters
-              </button>
-            ) : (
-              <div className="h-9 w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 text-[11px] text-zinc-400">
-                <SlidersHorizontal className="h-3.5 w-3.5 text-zinc-500" />
-                <span className="font-mono tabular-nums">
-                  {filteredRoutes.length}/{routes.length}
-                </span>{" "}
-                shown
-              </div>
-            )}
+          <div className="text-xs text-[#8A94A6]">
+            {kpis.isHealthy ? "All routes synced" : "Updating route fares"}
           </div>
         </div>
       </section>
 
-      {/* 4 Glass KPI Cards */}
-      <FlightLookupBar />
-
-      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <KpiCard
-          label="Tracked Routes"
-          value={kpis.trackedCount}
-          subtext={`${routes.filter((r) => r.isWatching).length} actively watched`}
-          accentColor="neutral"
-          icon={<Route className="h-4 w-4" />}
-        />
-        <KpiCard
-          label="Verified Drops (24h)"
-          value={kpis.dropsDisplay}
-          subtext={kpis.dropsSubtext}
-          accentColor="emerald"
-          icon={<TrendingDown className="h-4 w-4" />}
-        />
-        <KpiCard
-          label="Max Savings Captured"
-          value={formatCompactInr(kpis.bestSavingsInr)}
-          subtext={
-            <span className="font-mono tabular-nums">
-              -{kpis.bestSavingsPct.toFixed(1)}% vs 60d typical ·{" "}
-              {kpis.bestSavingsPair}
-            </span>
-          }
-          accentColor="emerald"
-          icon={<Zap className="h-4 w-4" />}
-        />
-        <KpiCard
-          label="Poller Success Rate"
-          value={`${kpis.successRate.toFixed(1)}%`}
-          subtext={`${kpis.okCount}/${kpis.totalPolls} runs OK · Isolated telemetry`}
-          accentColor="cyan"
-          icon={<Activity className="h-4 w-4" />}
-        />
-      </section>
-
-      {/* OPZDesk-Style Glass Data Table */}
+      {/* Primary Focal Point — Clean OPZDesk-Style Routes Table */}
       <section className="glass-panel rounded-xl overflow-hidden">
-        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-white/[0.08]">
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-sm font-semibold text-zinc-100">
-              Tracked Corridors
-            </h2>
-            <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-zinc-400">
-              {filteredRoutes.length}
-            </span>
-          </div>
-          <span className="hidden sm:inline text-[11px] text-zinc-500">
-            Click any corridor row to open SCD-2 step chart &amp; heatmap
+        <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.08]">
+          <h2 className="text-sm font-semibold text-[#F5F7FA]">
+            Your Flight Routes
+          </h2>
+          <span className="text-xs tabular-nums text-[#8A94A6]">
+            {filteredRoutes.length}{" "}
+            {filteredRoutes.length === 1 ? "route" : "routes"}
           </span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[920px]">
+        {/* Desktop Table */}
+        <div className="hidden md:block overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[820px]">
             <thead>
-              <tr className="border-b border-white/[0.07] bg-white/[0.015] text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                <th className="py-3 pl-5 pr-3">Corridor</th>
-                <th className="py-3 px-3">Depart Date</th>
-                <th className="py-3 px-3">Carrier / Flight</th>
+              <tr className="border-b border-white/[0.07] bg-white/[0.015] text-[11px] font-medium text-[#8A94A6]">
+                <th className="py-3 pl-5 pr-3">Route</th>
+                <th className="py-3 px-3">Departure</th>
                 <th className="py-3 px-3 text-right">Current Fare</th>
-                <th className="py-3 px-3">vs 60d Typical</th>
-                <th className="py-3 px-3">Lowest Window (IST)</th>
-                <th className="py-3 px-3">Signal</th>
-                <th className="py-3 px-3">Trend</th>
-                <th className="py-3 pl-2 pr-5 text-right" aria-label="Open" />
+                <th className="py-3 px-5">Price Range</th>
+                <th className="py-3 px-3">Verdict</th>
+                <th className="py-3 pl-3 pr-5 text-right">Alerts</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/[0.05] text-xs">
+            <tbody className="divide-y divide-white/[0.06] text-xs">
               {filteredRoutes.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={9}
-                    className="py-12 px-5 text-center text-zinc-400"
+                    colSpan={6}
+                    className="py-14 px-5 text-center text-[#8A94A6]"
                   >
-                    No tracked corridors match the active filters.
+                    No routes match your search.
                   </td>
                 </tr>
               ) : (
@@ -356,127 +330,122 @@ export default function OverviewPage() {
                   const metrics = metricsByRouteId.get(route.routeId);
                   if (!metrics) return null;
                   const best = metrics.currentBestInterval;
-                  const lowest = metrics.lowestWindow;
+                  const countdown = formatDepartureCountdown(route.departDate);
+                  const low =
+                    route.historicalLowInr ??
+                    metrics.lowestWindow?.priceInr ??
+                    route.slot5LowInr;
+                  const high =
+                    route.historicalHighInr ??
+                    Math.max(route.slot5HighInr, metrics.currentPriceInr);
+                  const rangeSpan = Math.max(1, high - low);
+                  const markerPct = Math.max(
+                    0,
+                    Math.min(100, ((metrics.currentPriceInr - low) / rangeSpan) * 100)
+                  );
+                  const verdict = computePriceVerdict(
+                    metrics.currentPriceInr,
+                    route.slot5LowInr,
+                    route.slot5HighInr
+                  );
+                  const subs = route.alertSubscriberCount ?? 0;
 
                   return (
                     <tr
                       key={route.routeId}
                       onClick={() => router.push(`/route/${route.slug}`)}
-                      className="group cursor-pointer hover:bg-white/[0.03] transition-colors"
+                      className="group cursor-pointer hover:bg-white/[0.025] transition-colors"
                     >
-                      <td className="py-3.5 pl-5 pr-3">
+                      {/* Route */}
+                      <td className="py-4 pl-5 pr-3">
                         <div className="flex items-center gap-2">
-                          <span className="font-mono text-sm font-semibold text-zinc-100 tabular-nums">
+                          <span className="font-mono text-sm font-semibold text-[#F5F7FA]">
                             {route.origin}
                           </span>
-                          <ArrowRight className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
-                          <span className="font-mono text-sm font-semibold text-zinc-100 tabular-nums">
+                          <ArrowRight className="h-3.5 w-3.5 text-[#8A94A6]" />
+                          <span className="font-mono text-sm font-semibold text-[#F5F7FA]">
                             {route.destination}
                           </span>
                         </div>
-                        <div className="mt-1 flex items-center gap-2">
-                          <StopsBadge stopsBucket={route.stopsBucket} />
-                          {route.targetPriceInr !== undefined &&
-                            route.targetPriceInr !== null && (
-                              <span className="rounded border border-[#00B8EE]/25 bg-[#00B8EE]/10 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#38BDF8]">
-                                Target: {formatCompactInr(route.targetPriceInr)}
-                              </span>
-                            )}
-                          {(route.alertSubscriberCount ?? 0) > 0 && (
-                            <span className="rounded border border-[#10B981]/30 bg-[#10B981]/10 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#34D399]">
-                              {route.alertSubscriberCount} alert{" "}
-                              {route.alertSubscriberCount === 1 ? "sub" : "subs"}
-                            </span>
-                          )}
-                          <span className="text-[11px] text-zinc-500 truncate max-w-[140px]">
+                        <div className="mt-1 flex items-center gap-2 text-[11px] text-[#8A94A6]">
+                          <span>
                             {route.originCity} to {route.destinationCity}
                           </span>
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-3 font-mono text-xs tabular-nums text-zinc-200 whitespace-nowrap">
-                        {formatDisplayDate(route.departDate)}
-                      </td>
-
-                      <td className="py-3.5 px-3 whitespace-nowrap">
-                        <div className="text-zinc-200 font-medium">
-                          {best?.airlineName ?? "—"}
-                        </div>
-                        <div className="mt-0.5 font-mono text-[11px] text-zinc-400 tabular-nums">
-                          {best?.flightNumbers ?? "—"}
-                        </div>
-                      </td>
-
-                      <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                        <div className="font-mono text-sm font-semibold tabular-nums text-zinc-100">
-                          {formatCompactInr(metrics.currentPriceInr)}
-                        </div>
-                        <div className="mt-0.5 flex items-center justify-end gap-1.5 font-mono text-[10px] tabular-nums text-zinc-500">
-                          <span>typ {formatCompactInr(route.slot5TypicalInr)}</span>
-                          <span className="rounded border border-[#00B8EE]/25 bg-[#00B8EE]/10 px-1 text-[#38BDF8]">
-                            {formatSourceLayerBadge(
-                              route.latestSourceLayer ?? best?.sourceLayer
-                            )}
+                          <span className="rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-[#8A94A6]">
+                            {formatStopsLabel(route.stopsBucket)}
                           </span>
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-3 whitespace-nowrap">
-                        <DeviationPill pct={metrics.pctVsTypical} />
-                        <div className="mt-1 font-mono text-[10px] tabular-nums text-zinc-500">
-                          M={formatSignedPct(metrics.latestZScore, 2).replace("%", "")}
+                      {/* Departure */}
+                      <td className="py-4 px-3 whitespace-nowrap">
+                        <div className="font-mono text-xs tabular-nums text-[#F5F7FA]">
+                          {formatDisplayDate(route.departDate)}
+                        </div>
+                        <div className="mt-1 text-[11px] text-[#8A94A6]">
+                          {countdown.isPast ? (
+                            <span className="rounded bg-white/[0.05] px-1.5 py-0.5 text-[10px] text-[#8A94A6]">
+                              Departed
+                            </span>
+                          ) : (
+                            countdown.label
+                          )}
                         </div>
                       </td>
 
-                      <td className="py-3.5 px-3 whitespace-nowrap">
-                        {route.historicalLowInr !== undefined &&
-                        route.historicalLowInr !== null ? (
-                          <div>
-                            <div className="font-mono text-[11px] font-semibold tabular-nums text-[#10B981]">
-                              Low {formatCompactInr(route.historicalLowInr)}
-                              <span className="ml-1 font-normal text-[10px] text-zinc-400">
-                                ({formatIstDateTime12h(route.historicalLowAt)})
-                              </span>
-                            </div>
-                            <div className="mt-0.5 font-mono text-[10px] tabular-nums text-zinc-400">
-                              High{" "}
-                              {route.historicalHighInr !== undefined &&
-                              route.historicalHighInr !== null
-                                ? formatCompactInr(route.historicalHighInr)
-                                : "—"}
-                              {route.historicalHighAt
-                                ? ` (${formatIstDateTime12h(route.historicalHighAt)})`
-                                : ""}
-                            </div>
-                          </div>
-                        ) : lowest ? (
-                          <div>
-                            <div className="font-mono text-xs font-semibold tabular-nums text-[#10B981]">
-                              {formatCompactInr(lowest.priceInr)}
-                            </div>
-                            <div className="mt-0.5 font-mono text-[10px] tabular-nums text-zinc-400">
-                              {formatIstDateTime(lowest.startedAt)} ·{" "}
-                              {formatDuration(lowest.durationOpenMin)}
-                            </div>
-                          </div>
-                        ) : (
-                          <span className="text-zinc-500">—</span>
-                        )}
+                      {/* Current Fare */}
+                      <td className="py-4 px-3 text-right whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-2">
+                          <TrendChip pct={metrics.pctVsTypical} />
+                          <span className="font-mono text-sm font-semibold tabular-nums text-[#F5F7FA]">
+                            {formatCompactInr(metrics.currentPriceInr)}
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[11px] text-[#8A94A6]">
+                          {best?.airlineName ?? "—"}{" "}
+                          {best?.airlineCode ? best.airlineCode : ""}
+                        </div>
                       </td>
 
-                      <td className="py-3.5 px-3 whitespace-nowrap">
-                        <SignalBadge type={metrics.activeSignal} />
+                      {/* Visual Price Range */}
+                      <td className="py-4 px-5 min-w-[190px]">
+                        <div className="relative h-1.5 w-full rounded-full bg-white/[0.08]">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-emerald-400/70 via-[#00B8EE]/60 to-rose-400/70"
+                            style={{ width: "100%" }}
+                          />
+                          <span
+                            className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-3 w-3 rounded-full bg-[#F5F7FA] ring-2 ring-[#0D1118]"
+                            style={{ left: `${markerPct}%` }}
+                          />
+                        </div>
+                        <div className="mt-2 flex items-center justify-between text-[10px] font-mono tabular-nums text-[#8A94A6]">
+                          <span>Low {formatCompactInr(low)}</span>
+                          <span>High {formatCompactInr(high)}</span>
+                        </div>
                       </td>
 
-                      <td className="py-3.5 px-3">
-                        <Sparkline
-                          data={metrics.sparkline}
-                          positive={metrics.pctVsTypical <= -5}
-                        />
+                      {/* Verdict */}
+                      <td className="py-4 px-3 whitespace-nowrap">
+                        <VerdictPill label={verdict.label} tone={verdict.tone} />
                       </td>
 
-                      <td className="py-3.5 pl-2 pr-5 text-right">
-                        <ChevronRight className="h-4 w-4 text-zinc-600 group-hover:text-[#00B8EE] transition-colors inline-block" />
+                      {/* Alerts / Action */}
+                      <td className="py-4 pl-3 pr-5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-3">
+                          {subs > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1 text-[11px] tabular-nums text-[#8A94A6]"
+                              title={`${subs} alert subscriber${subs === 1 ? "" : "s"}`}
+                            >
+                              <Bell className="h-3.5 w-3.5 text-[#00B8EE]" />
+                              {subs}
+                            </span>
+                          )}
+                          <span className="text-xs font-medium text-[#00B8EE] group-hover:text-[#00CFEB] transition-colors">
+                            View →
+                          </span>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -485,12 +454,94 @@ export default function OverviewPage() {
             </tbody>
           </table>
         </div>
+
+        {/* Mobile Cards */}
+        <div className="md:hidden divide-y divide-white/[0.07]">
+          {filteredRoutes.length === 0 ? (
+            <p className="py-10 px-5 text-center text-xs text-[#8A94A6]">
+              No routes match your search.
+            </p>
+          ) : (
+            filteredRoutes.map((route) => {
+              const metrics = metricsByRouteId.get(route.routeId);
+              if (!metrics) return null;
+              const best = metrics.currentBestInterval;
+              const countdown = formatDepartureCountdown(route.departDate);
+              const low =
+                route.historicalLowInr ??
+                metrics.lowestWindow?.priceInr ??
+                route.slot5LowInr;
+              const high =
+                route.historicalHighInr ??
+                Math.max(route.slot5HighInr, metrics.currentPriceInr);
+              const verdict = computePriceVerdict(
+                metrics.currentPriceInr,
+                route.slot5LowInr,
+                route.slot5HighInr
+              );
+              const subs = route.alertSubscriberCount ?? 0;
+
+              return (
+                <button
+                  key={route.routeId}
+                  type="button"
+                  onClick={() => router.push(`/route/${route.slug}`)}
+                  className="w-full text-left p-4 hover:bg-white/[0.025] transition-colors space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-1.5 font-mono text-sm font-semibold text-[#F5F7FA]">
+                        <span>{route.origin}</span>
+                        <ArrowRight className="h-3.5 w-3.5 text-[#8A94A6]" />
+                        <span>{route.destination}</span>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#8A94A6]">
+                        {formatDisplayDate(route.departDate)} · {countdown.label}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-mono text-base font-semibold tabular-nums text-[#F5F7FA]">
+                        {formatCompactInr(metrics.currentPriceInr)}
+                      </div>
+                      <div className="flex items-center justify-end gap-1.5 text-[11px] text-[#8A94A6]">
+                        <span>{best?.airlineCode ?? ""}</span>
+                        <TrendChip pct={metrics.pctVsTypical} />
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-mono tabular-nums text-[#8A94A6]">
+                      Low {formatCompactInr(low)} · High {formatCompactInr(high)}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {subs > 0 && (
+                        <span className="inline-flex items-center gap-1 text-[#8A94A6]">
+                          <Bell className="h-3 w-3 text-[#00B8EE]" />
+                          {subs}
+                        </span>
+                      )}
+                      <VerdictPill label={verdict.label} tone={verdict.tone} />
+                    </div>
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
       </section>
 
-      <RecentAlertsPanel />
+      {/* Compact Flight Number Lookup Bar */}
+      <FlightLookupBar />
 
-      <footer className="text-[11px] text-zinc-500 text-center sm:text-left">
-        Raw Google Flights INR fare · Excludes Indian OTA convenience fees (₹150–₹499) &amp; paid baggage.
+      {/* Collapsed-by-default Activity & System Status Accordion */}
+      <ActivityAccordion
+        recentPolls={health?.recentPolls ?? []}
+        onRefreshHealth={() => void loadHealth()}
+        healthLoading={healthLoading}
+      />
+
+      <footer className="text-[11px] text-[#8A94A6] text-center sm:text-left">
+        Fares shown in INR as listed on Google Flights. Taxes included; optional baggage and payment fees may vary.
       </footer>
     </div>
   );

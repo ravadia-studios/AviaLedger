@@ -199,7 +199,6 @@ export function PriceStepChart({
           const idx = first?.dataIndex ?? 0;
           const clampedIdx = Math.min(idx, sorted.length - 1);
           const iv = sorted[clampedIdx];
-          const evt = anomalyByIntervalId.get(iv.intervalId);
           const pctVsTypical =
             route.slot5TypicalInr > 0
               ? ((iv.priceInr - route.slot5TypicalInr) / route.slot5TypicalInr) *
@@ -209,42 +208,26 @@ export function PriceStepChart({
             pctVsTypical <= -10
               ? "#10B981"
               : pctVsTypical >= 10
-                ? "#EF4444"
-                : "#A1A1AA";
+                ? "#F43F5E"
+                : "#8A94A6";
           const pctSign = pctVsTypical > 0 ? "+" : "";
 
-          const evtLine = evt
-            ? `<div style="margin-top:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.08);font-size:11px;color:${
-                evt.type === "PEAK_SURGE"
-                  ? "#EF4444"
-                  : evt.type === "ADVANCE_ESCALATION"
-                    ? "#F59E0B"
-                    : "#10B981"
-              };font-family:JetBrains Mono,ui-monospace,monospace;">
-                ${evt.type.replace("_", " ")} · M=${evt.modifiedZScore.toFixed(2)}
-              </div>`
-            : "";
-
           return `
-            <div style="min-width:190px">
-              <div style="font-size:10px;color:#A1A1AA;font-family:JetBrains Mono,ui-monospace,monospace;">
+            <div style="min-width:170px">
+              <div style="font-size:10px;color:#8A94A6;font-family:JetBrains Mono,ui-monospace,monospace;">
                 ${formatIstDateTime(iv.validFrom)}
               </div>
               <div style="margin-top:4px;display:flex;align-items:baseline;justify-content:space-between;gap:12px;">
-                <span style="font-size:16px;font-weight:600;color:#F4F5F7;font-family:JetBrains Mono,ui-monospace,monospace;">
+                <span style="font-size:16px;font-weight:600;color:#F5F7FA;font-family:JetBrains Mono,ui-monospace,monospace;">
                   ${formatCompactInr(iv.priceInr)}
                 </span>
                 <span style="font-size:11px;font-weight:500;color:${pctColor};font-family:JetBrains Mono,ui-monospace,monospace;">
-                  ${pctSign}${pctVsTypical.toFixed(1)}% vs typ
+                  ${pctSign}${pctVsTypical.toFixed(0)}% vs avg
                 </span>
               </div>
               <div style="margin-top:4px;font-size:11px;color:#D4D4D8;">
-                ${iv.airlineName} <span style="font-family:JetBrains Mono,ui-monospace,monospace;color:#A1A1AA;">${iv.flightNumbers}</span>
+                ${iv.airlineName} <span style="font-family:JetBrains Mono,ui-monospace,monospace;color:#8A94A6;">${iv.flightNumbers}</span>
               </div>
-              <div style="margin-top:2px;font-size:10px;color:#71717A;font-family:JetBrains Mono,ui-monospace,monospace;">
-                D-${iv.daysToDepart} · ${iv.sourceLayer}
-              </div>
-              ${evtLine}
             </div>
           `;
         },
@@ -317,7 +300,7 @@ export function PriceStepChart({
       ],
       series: [
         {
-          name: "Slot-5 Low Base",
+          name: "Typical Low Base",
           type: "line",
           stack: "slot5-band",
           data: lowBand,
@@ -329,7 +312,7 @@ export function PriceStepChart({
           z: 1,
         },
         {
-          name: "Slot-5 Typical Band",
+          name: "Typical Range",
           type: "line",
           stack: "slot5-band",
           data: bandSpan,
@@ -343,7 +326,7 @@ export function PriceStepChart({
           z: 1,
         },
         {
-          name: "Best Fare (INR)",
+          name: "Fare",
           type: "line",
           step: "end",
           data: stepValues,
@@ -394,7 +377,7 @@ export function PriceStepChart({
     <div
       ref={containerRef}
       className="w-full h-[340px] sm:h-[380px]"
-      aria-label={`Intraday fare step-line chart for ${route.origin} to ${route.destination}`}
+      aria-label={`Price history chart for ${route.origin} to ${route.destination}`}
     />
   );
 }

@@ -1,243 +1,194 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { ShieldCheck } from "lucide-react";
-import { useRoutes } from "@/components/providers/RoutesProvider";
-import { KpiCard, StatusBadge } from "@/components/ui/Badges";
-import { formatIstDateTime } from "@/lib/format";
-import type { PollStatus } from "@/lib/types";
+import React, { useCallback, useEffect, useState } from "react";
+import { CheckCircle2, RefreshCw } from "lucide-react";
+import { formatIstDateTime12h } from "@/lib/format";
 
-const STATUS_KEYS: PollStatus[] = [
-  "OK",
-  "EMPTY_PARSE",
-  "GRPC_13",
-  "HTTP_429",
-  "TIMEOUT",
-];
+interface HealthRecentPoll {
+  route: string;
+  departDate: string;
+  status: string;
+  latencyMs: number;
+  polledAt: string;
+}
 
-export default function PollerStatusPage() {
-  const { pollRuns, searchQuery } = useRoutes();
-  const [statusFilter, setStatusFilter] = useState<"ALL" | PollStatus>("ALL");
+interface HealthResponse {
+  ok: boolean;
+  brevoVerificationReady?: boolean;
+  counts?: {
+    trackedRoutes: number;
+    priceIntervals: number;
+    pollRuns: number;
+    alertsSent?: number;
+    activeSubscriptions?: number;
+  };
+  recentPolls?: HealthRecentPoll[];
+}
 
-  const stats = useMemo(() => {
-    const counts: Record<PollStatus, number> = {
-      OK: 0,
-      EMPTY_PARSE: 0,
-      GRPC_13: 0,
-      HTTP_429: 0,
-      TIMEOUT: 0,
-    };
-    let okLatencySum = 0;
+export default function SystemStatusPage() {
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [loading, setLoading] = useState(true);
 
-    for (const run of pollRuns) {
-      counts[run.status] += 1;
-      if (run.status === "OK") {
-        okLatencySum += run.latencyMs;
-      }
+  const loadHealth = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch("/api/health?detail=1", { cache: "no-store" });
+      if (!res.ok) return;
+      const json = (await res.json()) as HealthResponse;
+      if (json.ok) setHealth(json);
+    } catch {
+      // keep last snapshot
+    } finally {
+      setLoading(false);
     }
+  }, []);
 
-    const total = pollRuns.length;
-    const successRate = total > 0 ? (counts.OK / total) * 100 : 100;
-    const avgOkLatency = counts.OK > 0 ? Math.round(okLatencySum / counts.OK) : 0;
+  useEffect(() => {
+    void loadHealth();
+  }, [loadHealth]);
 
-    return { counts, total, successRate, avgOkLatency };
-  }, [pollRuns]);
-
-  const filteredRuns = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return pollRuns.filter((run) => {
-      if (statusFilter !== "ALL" && run.status !== statusFilter) return false;
-      if (q) {
-        const hay = [
-          run.routePair,
-          run.workerRegion,
-          run.status,
-          run.errorSummary ?? "",
-        ]
-          .join(" ")
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [pollRuns, statusFilter, searchQuery]);
+  const recentPolls = health?.recentPolls ?? [];
+  const latestThree = recentPolls.slice(0, 3);
+  const okCount = latestThree.filter(
+    (p) => p.status.toLowerCase() === "ok"
+  ).length;
+  const isHealthy =
+    latestThree.length === 0 ? true : okCount === latestThree.length;
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-zinc-100">
-            Poller Health
+          <h1 className="text-2xl font-semibold tracking-tight text-[#F5F7FA]">
+            System Status
           </h1>
-          <p className="mt-1 text-xs text-zinc-400">
-            Retrieval telemetry strictly isolated from SCD Type 2{" "}
-            <span className="font-mono text-zinc-300">price_intervals</span>. Failed polls never inject synthetic price points.
+          <p className="mt-1 text-sm text-[#8A94A6]">
+            Live overview of automatic fare checks and email alert delivery.
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-2 rounded-lg border border-[#10B981]/30 bg-[#10B981]/10 px-3 py-1.5 text-[11px] font-medium text-[#34D399] self-start sm:self-auto">
-          <ShieldCheck className="h-3.5 w-3.5" />
-          Zero-pollution isolation active
-        </div>
+        <button
+          type="button"
+          onClick={() => void loadHealth()}
+          disabled={loading}
+          className="inline-flex items-center gap-2 self-start sm:self-auto h-9 rounded-lg border border-white/[0.1] bg-[#0D1118] px-3.5 text-xs font-medium text-[#F5F7FA] hover:border-white/[0.18] disabled:opacity-60 transition-colors"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+          Refresh
+        </button>
       </div>
 
-      {/* Top KPI Cards */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard
-          label="Success Rate"
-          value={`${stats.successRate.toFixed(1)}%`}
-          subtext={`${stats.counts.OK} of ${stats.total} polls returned OK`}
-          accentColor="emerald"
-        />
-        <KpiCard
-          label="Mean OK Latency"
-          value={`${stats.avgOkLatency} ms`}
-          subtext="Across bom1, sin1, iad1, fra1"
-          accentColor="cyan"
-        />
-        <KpiCard
-          label="Rate Limited (429)"
-          value={stats.counts.HTTP_429}
-          subtext="Exponential backoff queued"
-          accentColor={stats.counts.HTTP_429 > 0 ? "amber" : "neutral"}
-        />
-        <KpiCard
-          label="Transport Failures"
-          value={stats.counts.GRPC_13 + stats.counts.TIMEOUT}
-          subtext={`GRPC_13 (${stats.counts.GRPC_13}) · TIMEOUT (${stats.counts.TIMEOUT})`}
-          accentColor={
-            stats.counts.GRPC_13 + stats.counts.TIMEOUT > 0 ? "red" : "neutral"
-          }
-        />
-      </section>
-
-      {/* Status Breakdown Bar */}
-      <section className="glass-panel rounded-xl p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
-            Status Breakdown
-          </h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setStatusFilter("ALL")}
-              className={`h-7 rounded-md px-2.5 font-mono text-[11px] border transition-colors ${
-                statusFilter === "ALL"
-                  ? "border-[#00B8EE]/45 bg-[#00B8EE]/12 text-[#38BDF8]"
-                  : "border-white/[0.08] bg-white/[0.02] text-zinc-400 hover:text-zinc-200"
-              }`}
-            >
-              ALL ({stats.total})
-            </button>
-            {STATUS_KEYS.map((key) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setStatusFilter(key)}
-                className={`h-7 rounded-md px-2.5 font-mono text-[11px] border transition-colors ${
-                  statusFilter === key
-                    ? "border-[#00B8EE]/45 bg-[#00B8EE]/12 text-[#38BDF8]"
-                    : "border-white/[0.08] bg-white/[0.02] text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {key} ({stats.counts[key]})
-              </button>
-            ))}
+      {/* Status Banner */}
+      <div className="glass-panel rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div
+            className={`flex h-10 w-10 items-center justify-center rounded-full ${
+              isHealthy
+                ? "bg-emerald-500/12 text-emerald-400"
+                : "bg-amber-500/12 text-amber-300"
+            }`}
+          >
+            <CheckCircle2 className="h-5 w-5" />
+          </div>
+          <div>
+            <div className="text-base font-semibold text-[#F5F7FA]">
+              {isHealthy
+                ? "All systems operational"
+                : "Fare checking in progress"}
+            </div>
+            <div className="text-xs text-[#8A94A6]">
+              {recentPolls[0]?.polledAt
+                ? `Last check completed ${formatIstDateTime12h(recentPolls[0].polledAt)}`
+                : "Waiting for latest check"}
+            </div>
           </div>
         </div>
 
-        {/* Stacked Health Bar */}
-        <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-white/[0.05]">
-          {stats.total > 0 && (
-            <>
-              <div
-                style={{ width: `${(stats.counts.OK / stats.total) * 100}%` }}
-                className="bg-[#10B981]"
-                title={`OK: ${stats.counts.OK}`}
-              />
-              <div
-                style={{
-                  width: `${(stats.counts.EMPTY_PARSE / stats.total) * 100}%`,
-                }}
-                className="bg-zinc-400"
-                title={`EMPTY_PARSE: ${stats.counts.EMPTY_PARSE}`}
-              />
-              <div
-                style={{
-                  width: `${(stats.counts.HTTP_429 / stats.total) * 100}%`,
-                }}
-                className="bg-[#F59E0B]"
-                title={`HTTP_429: ${stats.counts.HTTP_429}`}
-              />
-              <div
-                style={{
-                  width: `${(stats.counts.GRPC_13 / stats.total) * 100}%`,
-                }}
-                className="bg-[#EF4444]"
-                title={`GRPC_13: ${stats.counts.GRPC_13}`}
-              />
-              <div
-                style={{
-                  width: `${(stats.counts.TIMEOUT / stats.total) * 100}%`,
-                }}
-                className="bg-[#B91C1C]"
-                title={`TIMEOUT: ${stats.counts.TIMEOUT}`}
-              />
-            </>
-          )}
+        <span
+          className={`rounded-full border px-3 py-1 text-xs font-medium ${
+            health?.brevoVerificationReady
+              ? "border-emerald-500/30 bg-emerald-500/12 text-emerald-300"
+              : "border-white/[0.1] bg-white/[0.04] text-[#8A94A6]"
+          }`}
+        >
+          {health?.brevoVerificationReady
+            ? "Email alerts active"
+            : "Email alerts standby"}
+        </span>
+      </div>
+
+      {/* KPIs */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="glass-panel rounded-xl p-5 space-y-1.5">
+          <div className="text-xs font-medium text-[#8A94A6]">Tracked Routes</div>
+          <div className="font-mono text-2xl font-semibold tabular-nums text-[#F5F7FA]">
+            {health?.counts?.trackedRoutes ?? "—"}
+          </div>
+        </div>
+        <div className="glass-panel rounded-xl p-5 space-y-1.5">
+          <div className="text-xs font-medium text-[#8A94A6]">
+            Price Snapshots
+          </div>
+          <div className="font-mono text-2xl font-semibold tabular-nums text-[#F5F7FA]">
+            {health?.counts?.priceIntervals ?? "—"}
+          </div>
+        </div>
+        <div className="glass-panel rounded-xl p-5 space-y-1.5">
+          <div className="text-xs font-medium text-[#8A94A6]">
+            Active Subscribers
+          </div>
+          <div className="font-mono text-2xl font-semibold tabular-nums text-[#F5F7FA]">
+            {health?.counts?.activeSubscriptions ?? "—"}
+          </div>
+        </div>
+        <div className="glass-panel rounded-xl p-5 space-y-1.5">
+          <div className="text-xs font-medium text-[#8A94A6]">Alerts Sent</div>
+          <div className="font-mono text-2xl font-semibold tabular-nums text-emerald-400">
+            {health?.counts?.alertsSent ?? "—"}
+          </div>
         </div>
       </section>
 
-      {/* Telemetry Log Table */}
+      {/* Recent Checks */}
       <section className="glass-panel rounded-xl overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse min-w-[820px]">
-            <thead>
-              <tr className="border-b border-white/[0.07] bg-white/[0.015] text-[10px] font-medium uppercase tracking-wider text-zinc-500">
-                <th className="py-3 pl-5 pr-3">Status</th>
-                <th className="py-3 px-3">Run ID</th>
-                <th className="py-3 px-3">Corridor</th>
-                <th className="py-3 px-3">Executed (IST)</th>
-                <th className="py-3 px-3">Region</th>
-                <th className="py-3 px-3 text-right">Latency</th>
-                <th className="py-3 px-3 text-right">SCD-2 Writes</th>
-                <th className="py-3 pl-3 pr-5">Diagnostics</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-white/[0.05] text-xs">
-              {filteredRuns.map((run) => (
-                <tr
-                  key={run.pollRunId}
-                  className="hover:bg-white/[0.02] transition-colors"
+        <div className="px-5 py-4 border-b border-white/[0.08]">
+          <h2 className="text-sm font-semibold text-[#F5F7FA]">
+            Recent Fare Checks
+          </h2>
+        </div>
+        <div className="divide-y divide-white/[0.06]">
+          {recentPolls.length === 0 ? (
+            <p className="py-10 px-5 text-center text-xs text-[#8A94A6]">
+              No recent checks recorded yet.
+            </p>
+          ) : (
+            recentPolls.map((poll, idx) => {
+              const ok = poll.status.toLowerCase() === "ok";
+              return (
+                <div
+                  key={`${poll.route}-${poll.polledAt}-${idx}`}
+                  className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs"
                 >
-                  <td className="py-3 pl-5 pr-3 whitespace-nowrap">
-                    <StatusBadge status={run.status} />
-                  </td>
-                  <td className="py-3 px-3 font-mono text-[11px] tabular-nums text-zinc-400 whitespace-nowrap">
-                    {run.pollRunId}
-                  </td>
-                  <td className="py-3 px-3 font-mono text-xs font-medium text-zinc-200 whitespace-nowrap">
-                    {run.routePair}
-                  </td>
-                  <td className="py-3 px-3 font-mono text-[11px] tabular-nums text-zinc-300 whitespace-nowrap">
-                    {formatIstDateTime(run.executedAt)}
-                  </td>
-                  <td className="py-3 px-3 font-mono text-[11px] text-zinc-400 whitespace-nowrap">
-                    {run.workerRegion}
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono text-[11px] tabular-nums text-zinc-200 whitespace-nowrap">
-                    {run.latencyMs.toLocaleString("en-IN")} ms
-                  </td>
-                  <td className="py-3 px-3 text-right font-mono text-[11px] tabular-nums text-zinc-300 whitespace-nowrap">
-                    {run.intervalsChanged}
-                  </td>
-                  <td className="py-3 pl-3 pr-5 text-[11px] text-zinc-400">
-                    {run.errorSummary ?? "Clean parse · HTTP 200"}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  <div className="flex items-center gap-3">
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        ok ? "bg-[#10B981]" : "bg-amber-400"
+                      }`}
+                    />
+                    <span className="font-mono font-semibold text-[#F5F7FA]">
+                      {poll.route.replace("->", " → ")}
+                    </span>
+                    <span className="text-[#8A94A6]">
+                      {ok ? "Updated successfully" : "Retrying automatically"}
+                    </span>
+                  </div>
+                  <span className="font-mono text-[11px] tabular-nums text-[#8A94A6]">
+                    {formatIstDateTime12h(poll.polledAt)}
+                  </span>
+                </div>
+              );
+            })
+          )}
         </div>
       </section>
     </div>
