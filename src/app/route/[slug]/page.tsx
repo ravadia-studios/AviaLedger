@@ -21,6 +21,7 @@ import {
 import { PriceStepChart } from "@/components/charts/PriceStepChart";
 import { VolatilityHeatmap } from "@/components/charts/VolatilityHeatmap";
 import { TargetPriceControl } from "@/components/routes/TargetPriceControl";
+import { RouteAlertSubscribeCard } from "@/components/routes/RouteAlertSubscribeCard";
 import { computeHeatmapMatrix } from "@/lib/math/mad";
 import {
   buildGoogleFlightsUrl,
@@ -181,6 +182,14 @@ export default function RouteTelemetryPage() {
         routeId={route.routeId}
         initialTargetPriceInr={route.targetPriceInr}
         currentPriceInr={metrics.currentPriceInr}
+      />
+
+      {/* Multi-User Email Alert Subscriptions */}
+      <RouteAlertSubscribeCard
+        routeId={route.routeId}
+        origin={route.origin}
+        destination={route.destination}
+        initialSubscriberCount={route.alertSubscriberCount ?? 0}
       />
 
       {/* 4 Glass KPI Cards */}

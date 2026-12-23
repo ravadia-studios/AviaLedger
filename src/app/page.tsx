@@ -382,6 +382,12 @@ export default function OverviewPage() {
                                 Target: {formatCompactInr(route.targetPriceInr)}
                               </span>
                             )}
+                          {(route.alertSubscriberCount ?? 0) > 0 && (
+                            <span className="rounded border border-[#10B981]/30 bg-[#10B981]/10 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-[#34D399]">
+                              {route.alertSubscriberCount} alert{" "}
+                              {route.alertSubscriberCount === 1 ? "sub" : "subs"}
+                            </span>
+                          )}
                           <span className="text-[11px] text-zinc-500 truncate max-w-[140px]">
                             {route.originCity} to {route.destinationCity}
                           </span>

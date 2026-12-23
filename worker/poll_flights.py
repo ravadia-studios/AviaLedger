@@ -1874,8 +1874,12 @@ def poll_single_route(
     )
 
 
+MAX_EMAILS_PER_RUN = 50
+_EMAILS_SENT_THIS_RUN = 0
+
+
 def ensure_alert_schema(conn: psycopg.Connection[dict[str, Any]]) -> None:
-    """Idempotently ensure target_price_inr and price_alert_logs exist in Neon."""
+    """Idempotently ensure alert columns, logs, and subscriptions exist in Neon."""
     with conn.transaction():
         with conn.cursor() as cur:
             cur.execute(
@@ -1908,6 +1912,36 @@ def ensure_alert_schema(conn: psycopg.Connection[dict[str, Any]]) -> None:
                 ON price_alert_logs (route_id, sent_at DESC)
                 """
             )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS route_alert_subscriptions (
+                    id TEXT PRIMARY KEY,
+                    route_id TEXT NOT NULL REFERENCES tracked_routes(route_id) ON DELETE CASCADE,
+                    email TEXT NOT NULL,
+                    target_price_inr INTEGER,
+                    notify_on_drop BOOLEAN NOT NULL DEFAULT TRUE,
+                    unsubscribe_token TEXT NOT NULL UNIQUE,
+                    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                    last_alerted_price_inr INTEGER,
+                    last_alerted_at TIMESTAMPTZ,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    UNIQUE (route_id, email)
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_route_subs_active
+                ON route_alert_subscriptions (route_id, is_active)
+                """
+            )
+            cur.execute(
+                """
+                ALTER TABLE price_alert_logs
+                ADD COLUMN IF NOT EXISTS subscription_id TEXT REFERENCES route_alert_subscriptions(id) ON DELETE SET NULL
+                """
+            )
 
 
 def _format_ist_now() -> str:
@@ -1928,11 +1962,12 @@ def send_brevo_email(
     subject: str,
     html_content: str,
     text_content: str,
+    to_email: str | None = None,
 ) -> tuple[bool, str | None, str | None]:
     """Send transactional email via Brevo SMTP REST API using stdlib only."""
     api_key = os.environ.get("BREVO_API_KEY", "").strip()
     sender_email = os.environ.get("BREVO_SENDER_EMAIL", "").strip()
-    recipient_email = os.environ.get("ALERT_RECIPIENT_EMAIL", "").strip()
+    recipient_email = (to_email or os.environ.get("ALERT_RECIPIENT_EMAIL", "")).strip()
     if not api_key or not sender_email or not recipient_email:
         return (False, None, "missing_brevo_env")
 
@@ -1988,6 +2023,7 @@ def build_alert_email(
     previous_price: int | None,
     target_price: int | None,
     source_layer: str,
+    unsubscribe_url: str | None = None,
 ) -> tuple[str, str, str]:
     """Build dark-minimal HTML and plain-text fare alert email."""
     slug = f"{origin.lower()}-{destination.lower()}-{depart_str}"
@@ -2010,6 +2046,19 @@ def build_alert_email(
     elif target_price:
         delta_line = f"Target: INR {target_price:,}"
 
+    unsub_text = (
+        f"\nUnsubscribe from alerts for this route: {unsubscribe_url}\n"
+        if unsubscribe_url
+        else ""
+    )
+    unsub_html = (
+        f'<div style="margin-top:16px;padding-top:12px;border-top:1px solid #27272A;font-size:11px;color:#71717A;">'
+        f'<a href="{unsubscribe_url}" style="color:#A1A1AA;text-decoration:underline;">'
+        f'Unsubscribe from alerts for this route</a></div>'
+        if unsubscribe_url
+        else ""
+    )
+
     text_content = (
         f"{trigger_label}\n"
         f"Route: {origin} -> {destination} ({depart_str})\n"
@@ -2019,6 +2068,7 @@ def build_alert_email(
         f"Source: {source_layer}\n"
         f"Checked: {ist_str}\n"
         f"View: {route_url}\n"
+        f"{unsub_text}"
     )
     html_content = f"""
     <div style="background:#0B0D12;color:#F4F4F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:24px;border-radius:12px;border:1px solid #27272A;max-width:520px;">
@@ -2032,6 +2082,7 @@ def build_alert_email(
       </div>
       <div style="font-size:11px;color:#71717A;margin-bottom:16px;">Source: {source_layer} &middot; {ist_str}</div>
       <a href="{route_url}" style="display:inline-block;background:#00B8EE;color:#05070A;text-decoration:none;font-weight:600;font-size:12px;padding:10px 16px;border-radius:8px;">Open Route Telemetry</a>
+      {unsub_html}
     </div>
     """.strip()
     return (subject, html_content, text_content)
@@ -2048,6 +2099,7 @@ def _record_alert_log(
     status: str,
     provider_message_id: str | None,
     error_msg: str | None,
+    subscription_id: str | None = None,
 ) -> None:
     log_id = f"alrt-{uuid.uuid4().hex[:20]}"
     with conn.transaction():
@@ -2057,6 +2109,7 @@ def _record_alert_log(
                 INSERT INTO price_alert_logs (
                     id,
                     route_id,
+                    subscription_id,
                     trigger_type,
                     price_inr,
                     previous_price_inr,
@@ -2067,11 +2120,12 @@ def _record_alert_log(
                     provider_message_id,
                     error_msg,
                     sent_at
-                ) VALUES (%s, %s, %s, %s, %s, %s, 'brevo_email', %s, %s, %s, %s, NOW())
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, 'brevo_email', %s, %s, %s, %s, NOW())
                 """,
                 (
                     log_id,
                     route_id,
+                    subscription_id,
                     trigger_type,
                     price_inr,
                     previous_price_inr,
@@ -2082,6 +2136,28 @@ def _record_alert_log(
                     error_msg[:240] if error_msg else None,
                 ),
             )
+
+
+def _evaluate_trigger(
+    cheapest_price: int,
+    target_price: int | None,
+    notify_on_drop: bool,
+    prior_active_price: int | None,
+    prior_min_price: int | None,
+) -> str | None:
+    if target_price is not None and cheapest_price <= target_price:
+        return "target_hit"
+    if not notify_on_drop:
+        return None
+    if prior_min_price is not None and cheapest_price < prior_min_price:
+        return "new_all_time_low"
+    if (
+        prior_active_price is not None
+        and (prior_active_price - cheapest_price) >= 500
+        and ((prior_active_price - cheapest_price) / prior_active_price) >= 0.10
+    ):
+        return "price_drop"
+    return None
 
 
 def maybe_dispatch_route_alert(
@@ -2095,23 +2171,154 @@ def maybe_dispatch_route_alert(
     prior_min_price: int | None,
     source_layer: str,
 ) -> None:
-    """Evaluate target_hit / new_all_time_low / price_drop and send Brevo alert."""
+    """Dispatch individual Brevo alerts to active subscribers plus owner fallback."""
+    global _EMAILS_SENT_THIS_RUN
     route_id = str(route["route_id"])
+    api_key = os.environ.get("BREVO_API_KEY", "").strip()
+    sender_email = os.environ.get("BREVO_SENDER_EMAIL", "").strip()
+    owner_email = os.environ.get("ALERT_RECIPIENT_EMAIL", "").strip()
+    owner_email_lower = owner_email.lower()
+    now_utc = datetime.now(timezone.utc)
+
+    with conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, email, target_price_inr, notify_on_drop,
+                   unsubscribe_token, last_alerted_price_inr, last_alerted_at
+            FROM route_alert_subscriptions
+            WHERE route_id = %s
+              AND is_active = TRUE
+            ORDER BY created_at ASC
+            """,
+            (route_id,),
+        )
+        subscribers = list(cur.fetchall())
+
+    active_sub_emails = {
+        str(sub["email"]).strip().lower() for sub in subscribers if sub.get("email")
+    }
+
+    for sub in subscribers:
+        if _EMAILS_SENT_THIS_RUN >= MAX_EMAILS_PER_RUN:
+            print(f"[ALERT] Run email cap ({MAX_EMAILS_PER_RUN}) reached; skipping remaining subscribers.")
+            return
+
+        sub_id = str(sub["id"])
+        sub_email = str(sub["email"]).strip().lower()
+        sub_target = int(sub["target_price_inr"]) if sub.get("target_price_inr") is not None else None
+        sub_notify_drop = bool(sub.get("notify_on_drop", True))
+        sub_token = str(sub.get("unsubscribe_token") or "").strip()
+
+        trigger_type = _evaluate_trigger(
+            cheapest.price_inr,
+            sub_target,
+            sub_notify_drop,
+            prior_active_price,
+            prior_min_price,
+        )
+        if not trigger_type:
+            continue
+
+        last_at = sub.get("last_alerted_at")
+        last_price = sub.get("last_alerted_price_inr")
+        if last_at is not None and last_price is not None:
+            if isinstance(last_at, datetime):
+                last_at_utc = last_at if last_at.tzinfo else last_at.replace(tzinfo=timezone.utc)
+            else:
+                try:
+                    last_at_utc = datetime.fromisoformat(str(last_at).replace("Z", "+00:00"))
+                except ValueError:
+                    last_at_utc = None
+            if (
+                last_at_utc is not None
+                and (now_utc - last_at_utc) < timedelta(hours=24)
+                and int(last_price) <= cheapest.price_inr
+            ):
+                continue
+
+        if not api_key or not sender_email:
+            _record_alert_log(
+                conn,
+                route_id,
+                trigger_type,
+                cheapest.price_inr,
+                prior_active_price,
+                sub_target,
+                sub_email,
+                "skipped_no_key",
+                None,
+                "missing_brevo_env",
+                subscription_id=sub_id,
+            )
+            continue
+
+        unsub_url = (
+            f"https://avialedger-zeta.vercel.app/api/subscriptions/unsubscribe?token={urllib.parse.quote(sub_token, safe='')}"
+            if sub_token
+            else None
+        )
+        subject, html_content, text_content = build_alert_email(
+            origin,
+            destination,
+            depart_str,
+            trigger_type,
+            cheapest,
+            prior_active_price,
+            sub_target,
+            source_layer,
+            unsubscribe_url=unsub_url,
+        )
+        ok, msg_id, err_msg = send_brevo_email(
+            subject, html_content, text_content, to_email=sub_email
+        )
+        if ok:
+            _EMAILS_SENT_THIS_RUN += 1
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        UPDATE route_alert_subscriptions
+                        SET last_alerted_price_inr = %s,
+                            last_alerted_at = NOW(),
+                            updated_at = NOW()
+                        WHERE id = %s
+                        """,
+                        (cheapest.price_inr, sub_id),
+                    )
+        _record_alert_log(
+            conn,
+            route_id,
+            trigger_type,
+            cheapest.price_inr,
+            prior_active_price,
+            sub_target,
+            sub_email,
+            "sent" if ok else "error",
+            msg_id,
+            err_msg,
+            subscription_id=sub_id,
+        )
+        print(
+            f"[ALERT] {origin}->{destination} ({trigger_type}, sub) | "
+            f"price=INR {cheapest.price_inr:,} | status={'sent' if ok else 'error'} | "
+            f"to={_mask_email_for_log(sub_email)} | err={err_msg or 'none'}"
+        )
+
+    # Preserve existing owner-level fallback ONLY if owner is not already subscribed
+    if owner_email_lower and owner_email_lower in active_sub_emails:
+        return
+    if _EMAILS_SENT_THIS_RUN >= MAX_EMAILS_PER_RUN:
+        return
+
     raw_target = route.get("target_price_inr")
     target_price = int(raw_target) if raw_target is not None else None
-
-    trigger_type: str | None = None
-    if target_price is not None and cheapest.price_inr <= target_price:
-        trigger_type = "target_hit"
-    elif prior_min_price is not None and cheapest.price_inr < prior_min_price:
-        trigger_type = "new_all_time_low"
-    elif (
-        prior_active_price is not None
-        and (prior_active_price - cheapest.price_inr) >= 500
-        and ((prior_active_price - cheapest.price_inr) / prior_active_price) >= 0.10
-    ):
-        trigger_type = "price_drop"
-
+    trigger_type = _evaluate_trigger(
+        cheapest.price_inr,
+        target_price,
+        True,
+        prior_active_price,
+        prior_min_price,
+    )
     if not trigger_type:
         return
 
@@ -2121,6 +2328,7 @@ def maybe_dispatch_route_alert(
             SELECT 1
             FROM price_alert_logs
             WHERE route_id = %s
+              AND subscription_id IS NULL
               AND status = 'sent'
               AND sent_at >= NOW() - INTERVAL '24 hours'
               AND price_inr <= %s
@@ -2131,10 +2339,7 @@ def maybe_dispatch_route_alert(
         if cur.fetchone():
             return
 
-    api_key = os.environ.get("BREVO_API_KEY", "").strip()
-    sender_email = os.environ.get("BREVO_SENDER_EMAIL", "").strip()
-    recipient_email = os.environ.get("ALERT_RECIPIENT_EMAIL", "").strip()
-    if not api_key or not sender_email or not recipient_email:
+    if not api_key or not sender_email or not owner_email:
         _record_alert_log(
             conn,
             route_id,
@@ -2142,7 +2347,7 @@ def maybe_dispatch_route_alert(
             cheapest.price_inr,
             prior_active_price,
             target_price,
-            recipient_email or None,
+            owner_email or None,
             "skipped_no_key",
             None,
             "missing_brevo_env",
@@ -2159,7 +2364,11 @@ def maybe_dispatch_route_alert(
         target_price,
         source_layer,
     )
-    ok, msg_id, err_msg = send_brevo_email(subject, html_content, text_content)
+    ok, msg_id, err_msg = send_brevo_email(
+        subject, html_content, text_content, to_email=owner_email
+    )
+    if ok:
+        _EMAILS_SENT_THIS_RUN += 1
     _record_alert_log(
         conn,
         route_id,
@@ -2167,15 +2376,15 @@ def maybe_dispatch_route_alert(
         cheapest.price_inr,
         prior_active_price,
         target_price,
-        recipient_email,
+        owner_email,
         "sent" if ok else "error",
         msg_id,
         err_msg,
     )
     print(
-        f"[ALERT] {origin}->{destination} ({trigger_type}) | "
+        f"[ALERT] {origin}->{destination} ({trigger_type}, owner) | "
         f"price=INR {cheapest.price_inr:,} | status={'sent' if ok else 'error'} | "
-        f"to={_mask_email_for_log(recipient_email)} | err={err_msg or 'none'}"
+        f"to={_mask_email_for_log(owner_email)} | err={err_msg or 'none'}"
     )
 
 
@@ -2340,6 +2549,8 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
+    global _EMAILS_SENT_THIS_RUN
+    _EMAILS_SENT_THIS_RUN = 0
     database_url = os.environ.get("DATABASE_URL", "").strip()
     if not database_url:
         print("ERROR: DATABASE_URL environment variable is missing.", file=sys.stderr)

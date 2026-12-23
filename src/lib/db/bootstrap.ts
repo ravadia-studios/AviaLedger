@@ -356,6 +356,34 @@ async function createSchema(sql: NeonSqlClient): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_price_alert_logs_route_sent
     ON price_alert_logs (route_id, sent_at DESC)
   `;
+
+  // 6. Idempotent Pass 4D multi-user alert subscriptions
+  await sql`
+    CREATE TABLE IF NOT EXISTS route_alert_subscriptions (
+      id TEXT PRIMARY KEY,
+      route_id TEXT NOT NULL REFERENCES tracked_routes(route_id) ON DELETE CASCADE,
+      email TEXT NOT NULL,
+      target_price_inr INTEGER,
+      notify_on_drop BOOLEAN NOT NULL DEFAULT TRUE,
+      unsubscribe_token TEXT NOT NULL UNIQUE,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      last_alerted_price_inr INTEGER,
+      last_alerted_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (route_id, email)
+    )
+  `;
+
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_route_subs_active
+    ON route_alert_subscriptions (route_id, is_active)
+  `;
+
+  await sql`
+    ALTER TABLE price_alert_logs
+    ADD COLUMN IF NOT EXISTS subscription_id TEXT REFERENCES route_alert_subscriptions(id) ON DELETE SET NULL
+  `;
 }
 
 async function seedIfEmpty(sql: NeonSqlClient): Promise<void> {

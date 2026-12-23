@@ -33,7 +33,8 @@ function toIsoOrNull(value: unknown): string | null {
 function enrichRoutesWithStats(
   routes: TrackedRoute[],
   intervals: PriceInterval[],
-  lastCheckedByRouteId?: Map<string, string | null>
+  lastCheckedByRouteId?: Map<string, string | null>,
+  alertSubCountByRouteId?: Map<string, number>
 ): TrackedRoute[] {
   const byRoute = new Map<string, PriceInterval[]>();
   for (const iv of intervals) {
@@ -74,6 +75,7 @@ function enrichRoutesWithStats(
       historicalHighAt: high ? high.validFrom : null,
       latestSourceLayer: best ? best.sourceLayer : null,
       lastCheckedAt: lastCheckedByRouteId?.get(route.routeId) ?? null,
+      alertSubscriberCount: alertSubCountByRouteId?.get(route.routeId) ?? 0,
     };
   });
 }
@@ -95,7 +97,7 @@ export async function GET() {
   try {
     await ensureDatabaseReady();
 
-    const [routeRows, intervalRows, pollRows] = await Promise.all([
+    const [routeRows, intervalRows, pollRows, subCountRows] = await Promise.all([
       sql`
         SELECT *
         FROM tracked_routes
@@ -112,7 +114,22 @@ export async function GET() {
         ORDER BY polled_at DESC
         LIMIT 200
       `,
+      sql`
+        SELECT route_id, COUNT(*)::int AS count
+        FROM route_alert_subscriptions
+        WHERE is_active = TRUE
+        GROUP BY route_id
+      `,
     ]);
+
+    const alertSubCountByRouteId = new Map<string, number>();
+    for (const row of subCountRows) {
+      const rec = row as Record<string, unknown>;
+      alertSubCountByRouteId.set(
+        String(rec.route_id ?? ""),
+        Number(rec.count ?? 0)
+      );
+    }
 
     const rawRoutes = routeRows.map((row) =>
       mapRouteRow(row as Record<string, unknown>)
@@ -136,7 +153,8 @@ export async function GET() {
     const routes = enrichRoutesWithStats(
       rawRoutes,
       intervals,
-      lastCheckedByRouteId
+      lastCheckedByRouteId,
+      alertSubCountByRouteId
     );
     const pollRuns = pollRows.map((row) =>
       mapPollRunRow(row as Record<string, unknown>, routePairById)

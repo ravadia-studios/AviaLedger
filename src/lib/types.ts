@@ -63,6 +63,7 @@ export interface TrackedRoute {
   historicalHighAt?: string | null;
   latestSourceLayer?: string | null;
   lastCheckedAt?: string | null;
+  alertSubscriberCount?: number;
 }
 
 /**
