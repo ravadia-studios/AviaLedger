@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureDatabaseReady } from "@/lib/db/bootstrap";
 import { getSql } from "@/lib/db/neon";
+import { isBrevoConfigured } from "@/lib/email/brevo";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +57,7 @@ export async function GET(request: NextRequest) {
     const payload: Record<string, unknown> = {
       ok: true,
       database: "neon",
+      brevoVerificationReady: isBrevoConfigured(),
       counts: {
         trackedRoutes: Number(routesCountRows[0]?.count ?? 0),
         priceIntervals: Number(intervalsCountRows[0]?.count ?? 0),

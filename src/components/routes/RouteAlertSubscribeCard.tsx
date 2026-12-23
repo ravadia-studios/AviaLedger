@@ -27,6 +27,7 @@ export function RouteAlertSubscribeCard({
   const [email, setEmail] = useState("");
   const [targetInput, setTargetInput] = useState("");
   const [notifyOnDrop, setNotifyOnDrop] = useState(true);
+  const [website, setWebsite] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<string | null>(null);
@@ -68,6 +69,7 @@ export function RouteAlertSubscribeCard({
           email: trimmedEmail,
           targetPriceInr: parsedTarget,
           notifyOnDrop,
+          website,
         }),
       });
       const json = (await res.json()) as SubscribeResponse;
@@ -77,11 +79,11 @@ export function RouteAlertSubscribeCard({
       }
 
       setConfirmation(
-        `Subscribed ${json.emailMasked ?? "your email"} for ${origin} → ${destination} alerts. Every email includes a one-click unsubscribe link.`
+        `Confirmation link sent to ${json.emailMasked ?? "your email"}. Click it (check Spam once if needed) to activate alerts.`
       );
-      setSubCount((prev) => Math.max(prev, prev === 0 ? 1 : prev));
       setEmail("");
       setTargetInput("");
+      setWebsite("");
     } catch {
       setError("Network error while subscribing. Please try again.");
     } finally {
@@ -111,8 +113,18 @@ export function RouteAlertSubscribeCard({
 
       <form
         onSubmit={handleSubmit}
-        className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end"
+        className="relative grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end"
       >
+        <input
+          type="text"
+          name="website"
+          value={website}
+          onChange={(e) => setWebsite(e.target.value)}
+          tabIndex={-1}
+          autoComplete="off"
+          aria-hidden="true"
+          className="absolute -left-[9999px] h-0 w-0 opacity-0 pointer-events-none"
+        />
         <div className="md:col-span-5">
           <label
             htmlFor="sub-email"

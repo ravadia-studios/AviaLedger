@@ -384,6 +384,40 @@ async function createSchema(sql: NeonSqlClient): Promise<void> {
     ALTER TABLE price_alert_logs
     ADD COLUMN IF NOT EXISTS subscription_id TEXT REFERENCES route_alert_subscriptions(id) ON DELETE SET NULL
   `;
+
+  // 7. Idempotent Pass 4E cleanup, double opt-in columns, and rate limiting
+  await sql`
+    DELETE FROM route_alert_subscriptions
+    WHERE id = 'sub_c0e43f5651408bfe' OR email = 'smoke-test@example.com'
+  `;
+
+  await sql`
+    ALTER TABLE route_alert_subscriptions
+      ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS verification_token TEXT UNIQUE,
+      ADD COLUMN IF NOT EXISTS verification_sent_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS pending_target_price_inr INTEGER,
+      ADD COLUMN IF NOT EXISTS pending_notify_on_drop BOOLEAN
+  `;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS subscription_rate_events (
+      id TEXT PRIMARY KEY,
+      ip_hash TEXT NOT NULL,
+      email_hash TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_sub_rate_ip_created
+    ON subscription_rate_events (ip_hash, created_at DESC)
+  `;
+
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_sub_rate_email_created
+    ON subscription_rate_events (email_hash, created_at DESC)
+  `;
 }
 
 async function seedIfEmpty(sql: NeonSqlClient): Promise<void> {
