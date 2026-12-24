@@ -140,26 +140,27 @@ export default function PriceDropsPage() {
         </div>
       </div>
 
-      {/* Smoked-Bronze Filter Pills (single scrollable row on mobile, stadium pill on desktop) */}
-      <div className="flex flex-nowrap overflow-x-auto max-w-full sm:inline-flex items-center gap-1 rounded-xl sm:rounded-full bg-[#19130E] border border-[#E8D6B3]/[0.10] p-1">
+      {/* Smoked-Bronze Filter Pills (fits cleanly on 1 row on 390px mobile & stadium pill on desktop) */}
+      <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 rounded-xl sm:rounded-full bg-[#19130E] border border-[#E8D6B3]/[0.10] p-1 w-full sm:w-auto">
         {(
           [
-            { key: "DROPS", label: `Drops & Deals (${counts.drops})` },
-            { key: "INCREASES", label: `Increases (${counts.increases})` },
-            { key: "ALL", label: `All Changes (${counts.total})` },
+            { key: "DROPS", short: `Drops (${counts.drops})`, full: `Drops & Deals (${counts.drops})` },
+            { key: "INCREASES", short: `Rises (${counts.increases})`, full: `Increases (${counts.increases})` },
+            { key: "ALL", short: `All (${counts.total})`, full: `All Changes (${counts.total})` },
           ] as const
         ).map((opt) => (
           <button
             key={opt.key}
             type="button"
             onClick={() => setFilter(opt.key)}
-            className={`rounded-lg sm:rounded-full px-3.5 sm:px-4 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+            className={`rounded-lg sm:rounded-full px-2 sm:px-4 py-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap text-center transition-colors ${
               filter === opt.key
                 ? "bg-[#2B221A] text-[#F6F1E9] border border-[#E8D6B3]/[0.14]"
                 : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
             }`}
           >
-            {opt.label}
+            <span className="sm:hidden">{opt.short}</span>
+            <span className="hidden sm:inline">{opt.full}</span>
           </button>
         ))}
       </div>

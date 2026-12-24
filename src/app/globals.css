@@ -122,17 +122,18 @@
 
   .glass-input[type="date"] {
     color-scheme: dark;
+    position: relative;
   }
 
   .glass-input[type="date"]::-webkit-calendar-picker-indicator {
     cursor: pointer;
-    opacity: 0.85;
-    filter: invert(0.84) sepia(0.28) saturate(0.75) hue-rotate(355deg);
-    transition: opacity 150ms ease;
-  }
-
-  .glass-input[type="date"]::-webkit-calendar-picker-indicator:hover {
-    opacity: 1;
+    position: absolute;
+    right: 0;
+    top: 0;
+    bottom: 0;
+    width: 2.5rem;
+    height: 100%;
+    opacity: 0;
   }
 
   .ticker-mask {

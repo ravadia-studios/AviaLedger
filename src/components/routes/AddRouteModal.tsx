@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDown, PlaneTakeoff, X } from "lucide-react";
+import { Calendar, PlaneTakeoff, X } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
 import { addRouteSchema } from "@/lib/validation/routeSchema";
 import type { StopsBucket } from "@/lib/types";
@@ -193,13 +193,16 @@ export function AddRouteModal() {
               >
                 Departure Date
               </label>
-              <input
-                id="route-date"
-                type="date"
-                value={departDate}
-                onChange={(e) => setDepartDate(e.target.value)}
-                className="glass-input block w-full h-10 rounded-lg px-3 font-mono text-xs leading-normal"
-              />
+              <div className="relative">
+                <input
+                  id="route-date"
+                  type="date"
+                  value={departDate}
+                  onChange={(e) => setDepartDate(e.target.value)}
+                  className="glass-input block w-full h-10 rounded-lg pl-3 pr-10 font-mono text-xs leading-normal"
+                />
+                <Calendar className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#E6C999]/85" />
+              </div>
               {errors.departDate && (
                 <p className="text-[11px] text-[#F07167]">
                   {errors.departDate}
@@ -208,30 +211,39 @@ export function AddRouteModal() {
             </div>
 
             <div className="space-y-1.5">
-              <label
-                htmlFor="route-stops"
-                className="block text-[11px] font-medium text-[#A89C8E] leading-none"
-              >
+              <span className="block text-[11px] font-medium text-[#A89C8E] leading-none">
                 Stops Filter
-              </label>
-              <div className="relative">
-                <select
-                  id="route-stops"
-                  value={stopsBucket}
-                  onChange={(e) => setStopsBucket(e.target.value as StopsBucket)}
-                  className="glass-input block w-full h-10 appearance-none rounded-lg pl-3 pr-9 text-xs leading-normal bg-[#120D0A]"
-                >
-                  <option value="NONSTOP" className="bg-[#15100C] text-[#F6F1E9]">
-                    Nonstop
-                  </option>
-                  <option value="ONE_STOP" className="bg-[#15100C] text-[#F6F1E9]">
-                    1-Stop
-                  </option>
-                  <option value="ANY" className="bg-[#15100C] text-[#F6F1E9]">
-                    Any Stops
-                  </option>
-                </select>
-                <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#E6C999]/80" />
+              </span>
+              <div
+                role="radiogroup"
+                aria-label="Stops Filter"
+                className="grid grid-cols-3 gap-1 h-10 rounded-lg border border-[#E8D6B3]/[0.13] bg-[#120D0A] p-1"
+              >
+                {(
+                  [
+                    { value: "NONSTOP", label: "Nonstop" },
+                    { value: "ONE_STOP", label: "1-Stop" },
+                    { value: "ANY", label: "Any" },
+                  ] as const
+                ).map((opt) => {
+                  const active = stopsBucket === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setStopsBucket(opt.value)}
+                      className={`rounded-md text-[11px] font-medium transition-colors ${
+                        active
+                          ? "bg-[#2B221A] text-[#F6F1E9] border border-[#E8D6B3]/[0.18]"
+                          : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
               {errors.stopsBucket && (
                 <p className="text-[11px] text-[#F07167]">
