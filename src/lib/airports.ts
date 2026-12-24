@@ -27,6 +27,13 @@ export const AIRPORT_CITIES: Record<string, string> = {
   ATQ: "Amritsar",
   IXB: "Bagdogra",
   LHR: "London",
+  LGW: "London (Gatwick)",
+  MAN: "Manchester",
+  EDI: "Edinburgh",
+  CDG: "Paris",
+  FRA: "Frankfurt",
+  AMS: "Amsterdam",
+  BCN: "Barcelona",
   BKK: "Bangkok",
   KUL: "Kuala Lumpur",
   AUH: "Abu Dhabi",
@@ -35,8 +42,14 @@ export const AIRPORT_CITIES: Record<string, string> = {
   HKT: "Phuket",
   DPS: "Bali",
   NRT: "Tokyo",
+  SYD: "Sydney",
   JFK: "New York",
   SFO: "San Francisco",
+  LAX: "Los Angeles",
+  ORD: "Chicago",
+  MIA: "Miami",
+  EWR: "Newark",
+  ATL: "Atlanta",
 };
 
 export function getAirportCityName(iata: string): string {

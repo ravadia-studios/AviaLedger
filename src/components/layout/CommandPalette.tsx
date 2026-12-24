@@ -18,7 +18,7 @@ import { rankRoutesForCountry } from "@/lib/format";
 
 interface CommandItem {
   id: string;
-  group: "Actions" | "Routes" | "Pages";
+  group: "Actions" | "Routes" | "Popular" | "Pages";
   title: string;
   subtitle?: string;
   rightText?: string;
@@ -36,7 +36,7 @@ export function CommandPalette({
 }) {
   const router = useRouter();
   const { routes, metricsByRouteId, openAddModal } = useRoutes();
-  const { country, isWatched, formatFare } = usePersonalization();
+  const { country, regionProfile, isWatched, formatFare } = usePersonalization();
   const [query, setQuery] = useState("");
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -65,6 +65,25 @@ export function CommandPalette({
         },
       },
     ];
+
+    const livePairs = new Set(
+      routes.map((r) => `${r.origin}-${r.destination}`)
+    );
+
+    const popularItems: CommandItem[] = regionProfile.corridors
+      .filter((c) => !livePairs.has(`${c.origin}-${c.destination}`))
+      .map((c) => ({
+        id: `popular-${regionProfile.regionKey}-${c.origin}-${c.destination}`,
+        group: "Popular",
+        title: `${c.origin} → ${c.destination}`,
+        subtitle: `Popular in ${regionProfile.regionLabel} · ${getAirportCityName(c.origin)} to ${getAirportCityName(c.destination)}`,
+        rightText: "Track Live",
+        icon: <Plus className="h-4 w-4 text-[#E6C999]/80" />,
+        onSelect: () => {
+          onClose();
+          openAddModal({ origin: c.origin, destination: c.destination });
+        },
+      }));
 
     const ranked = rankRoutesForCountry(routes, country);
     const sortedRoutes = [
@@ -139,14 +158,14 @@ export function CommandPalette({
       },
     ];
 
-    const all = [...actions, ...routeItems, ...pages];
+    const all = [...actions, ...popularItems, ...routeItems, ...pages];
     if (!q) return all;
     return all.filter((item) =>
       `${item.title} ${item.subtitle ?? ""} ${item.rightText ?? ""}`
         .toLowerCase()
         .includes(q)
     );
-  }, [query, routes, metricsByRouteId, onClose, openAddModal, router, country, isWatched, formatFare]);
+  }, [query, routes, metricsByRouteId, onClose, openAddModal, router, country, regionProfile, isWatched, formatFare]);
 
   useEffect(() => {
     setActiveIdx(0);

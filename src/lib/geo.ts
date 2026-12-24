@@ -1,4 +1,5 @@
 import type { SupportedCurrency } from "@/lib/format";
+import { getRegionProfile } from "@/lib/regions";
 
 export interface RegionProfile {
   country: string;
@@ -47,8 +48,8 @@ export const REGION_PRESETS: RegionPreset[] = [
     symbol: "AED",
     timezone: "Asia/Dubai",
     timezoneLabel: "GST",
-    defaultOrigin: "DXB",
-    defaultDestination: "BOM",
+    defaultOrigin: "BOM",
+    defaultDestination: "DXB",
   },
   {
     id: "SG",
@@ -59,8 +60,8 @@ export const REGION_PRESETS: RegionPreset[] = [
     symbol: "S$",
     timezone: "Asia/Singapore",
     timezoneLabel: "SGT",
-    defaultOrigin: "SIN",
-    defaultDestination: "DEL",
+    defaultOrigin: "DEL",
+    defaultDestination: "SIN",
   },
   {
     id: "US",
@@ -72,7 +73,7 @@ export const REGION_PRESETS: RegionPreset[] = [
     timezone: "America/New_York",
     timezoneLabel: "EST",
     defaultOrigin: "JFK",
-    defaultDestination: "DEL",
+    defaultDestination: "LAX",
   },
   {
     id: "GB",
@@ -84,7 +85,7 @@ export const REGION_PRESETS: RegionPreset[] = [
     timezone: "Europe/London",
     timezoneLabel: "GMT",
     defaultOrigin: "LHR",
-    defaultDestination: "BOM",
+    defaultDestination: "JFK",
   },
   {
     id: "EU",
@@ -96,7 +97,7 @@ export const REGION_PRESETS: RegionPreset[] = [
     timezone: "Europe/Berlin",
     timezoneLabel: "CET",
     defaultOrigin: "FRA",
-    defaultDestination: "DEL",
+    defaultDestination: "JFK",
   },
 ];
 
@@ -111,6 +112,11 @@ export const EU_COUNTRY_CODES = new Set([
   "BE",
   "PT",
   "FI",
+  "CH",
+  "SE",
+  "NO",
+  "DK",
+  "PL",
 ]);
 
 export const COUNTRY_NAMES: Record<string, string> = {
@@ -302,13 +308,5 @@ export function getSuggestedRouteForCountry(country: string): {
   origin: string;
   destination: string;
 } {
-  const code = country.trim().toUpperCase();
-  if (code === "AE") return { origin: "DXB", destination: "BOM" };
-  if (code === "SG") return { origin: "SIN", destination: "DEL" };
-  if (code === "GB") return { origin: "LHR", destination: "BOM" };
-  if (code === "US") return { origin: "JFK", destination: "DEL" };
-  if (code === "EU" || EU_COUNTRY_CODES.has(code)) {
-    return { origin: "FRA", destination: "DEL" };
-  }
-  return { origin: "DEL", destination: "BOM" };
+  return getRegionProfile(country).quickTrackDefault;
 }

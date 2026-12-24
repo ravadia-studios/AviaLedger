@@ -27,6 +27,12 @@ import {
   type RegionPreset,
   type RegionProfile,
 } from "@/lib/geo";
+import {
+  getRegionKey,
+  REGION_PROFILES,
+  type RegionAviationProfile,
+  type RegionKey,
+} from "@/lib/regions";
 
 const STORAGE_KEY = "avialedger_user_v1";
 const GEO_CACHE_KEY = "avialedger_geo_cache_v1";
@@ -73,6 +79,8 @@ interface PersonalizationContextValue {
   hasPersonalWatchlist: boolean;
   country: string;
   countryName: string;
+  regionKey: RegionKey;
+  regionProfile: RegionAviationProfile;
   detectedCountry: string;
   detectedCountryName: string;
   currency: SupportedCurrency;
@@ -101,9 +109,19 @@ const DEFAULT_PERSISTED: PersistedPersonalizationState = {
 const SUPPORTED_QUERY_COUNTRIES = new Set([
   "IN",
   "AE",
+  "SA",
+  "QA",
+  "OM",
+  "KW",
+  "BH",
   "SG",
+  "MY",
+  "TH",
+  "AU",
+  "JP",
   "GB",
   "US",
+  "CA",
   "EU",
   ...EU_COUNTRY_CODES,
 ]);
@@ -587,6 +605,9 @@ export function PersonalizationProvider({
     }
   }, [watchedSlugs, showNotice]);
 
+  const activeRegionKey = getRegionKey(effectiveRegion.country);
+  const activeRegionProfile = REGION_PROFILES[activeRegionKey];
+
   const value = useMemo<PersonalizationContextValue>(
     () => ({
       hasHydrated,
@@ -602,6 +623,8 @@ export function PersonalizationProvider({
       hasPersonalWatchlist: watchedSlugs.length > 0,
       country: effectiveRegion.country,
       countryName: effectiveRegion.countryName,
+      regionKey: activeRegionKey,
+      regionProfile: activeRegionProfile,
       detectedCountry: detectedProfile.country,
       detectedCountryName: detectedProfile.countryName,
       currency: effectiveRegion.currency,
@@ -631,6 +654,8 @@ export function PersonalizationProvider({
       viewScope,
       setViewScope,
       effectiveRegion,
+      activeRegionKey,
+      activeRegionProfile,
       detectedProfile.country,
       detectedProfile.countryName,
       rates,

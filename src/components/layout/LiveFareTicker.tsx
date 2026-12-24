@@ -7,19 +7,41 @@ import { useRoutes } from "@/components/providers/RoutesProvider";
 import { usePersonalization } from "@/components/providers/PersonalizationProvider";
 import { computePriceVerdict, rankRoutesForCountry } from "@/lib/format";
 
-export function LiveFareTicker() {
-  const { routes, metricsByRouteId } = useRoutes();
-  const { country, isWatched, formatFare } = usePersonalization();
+interface TickerItem {
+  id: string;
+  origin: string;
+  destination: string;
+  kind: "live" | "ready";
+  watched: boolean;
+  priceInr?: number;
+  verdictLabel?: string;
+  toneColor?: string;
+  slug?: string;
+  isGlobalTag?: boolean;
+}
 
-  const items = useMemo(() => {
-    if (routes.length === 0) return [];
+export function LiveFareTicker() {
+  const { routes, metricsByRouteId, openAddModal } = useRoutes();
+  const { country, regionProfile, isWatched, formatFare } = usePersonalization();
+
+  const items = useMemo<TickerItem[]>(() => {
     const ranked = rankRoutesForCountry(routes, country);
-    const ordered = [
+    const orderedLive = [
       ...ranked.filter((r) => isWatched(r.slug)),
       ...ranked.filter((r) => !isWatched(r.slug)),
     ];
 
-    return ordered.map((route) => {
+    const regionPairs = new Set(
+      regionProfile.corridors.map((c) => `${c.origin}-${c.destination}`)
+    );
+    const livePairs = new Set(
+      routes.map((r) => `${r.origin}-${r.destination}`)
+    );
+    const hasRegionLive = orderedLive.some((r) =>
+      regionPairs.has(`${r.origin}-${r.destination}`)
+    );
+
+    const liveItems: TickerItem[] = orderedLive.map((route) => {
       const m = metricsByRouteId.get(route.routeId);
       const price = m?.currentPriceInr ?? route.slot5TypicalInr;
       const verdict = computePriceVerdict(
@@ -34,14 +56,36 @@ export function LiveFareTicker() {
             ? "text-[#F07167]"
             : "text-[#A89C8E]";
       return {
-        route,
-        price,
+        id: `live-${route.routeId}`,
+        origin: route.origin,
+        destination: route.destination,
+        kind: "live",
         watched: isWatched(route.slug),
+        priceInr: price,
         verdictLabel: verdict.label,
         toneColor,
+        slug: route.slug,
+        isGlobalTag: !hasRegionLive,
       };
     });
-  }, [routes, metricsByRouteId, country, isWatched]);
+
+    if (hasRegionLive) {
+      return liveItems;
+    }
+
+    // Regions with 0 live routes yet lead with honest "Ready to track" regional corridors
+    const readyItems: TickerItem[] = regionProfile.corridors
+      .filter((c) => !livePairs.has(`${c.origin}-${c.destination}`))
+      .map((c) => ({
+        id: `ready-${regionProfile.regionKey}-${c.origin}-${c.destination}`,
+        origin: c.origin,
+        destination: c.destination,
+        kind: "ready",
+        watched: false,
+      }));
+
+    return [...readyItems, ...liveItems];
+  }, [routes, metricsByRouteId, country, regionProfile, isWatched]);
 
   if (items.length === 0) return null;
 
@@ -52,28 +96,57 @@ export function LiveFareTicker() {
     <div className="anim-ticker-wrap relative z-30 h-8 w-full overflow-hidden border-b border-[#E8D6B3]/[0.07] bg-[#110D0A]">
       <div className="ticker-mask h-full flex items-center">
         <div className="anim-ticker flex items-center">
-          {track.map((item, idx) => (
-            <Link
-              key={`${item.route.routeId}-${idx}`}
-              href={`/route/${item.route.slug}`}
-              className="inline-flex items-center gap-2 px-5 text-[11px] whitespace-nowrap hover:text-[#F6F1E9] transition-colors group"
-            >
-              <span
-                className={`h-1 w-1 rounded-full ${
-                  item.watched ? "bg-[#E6C999]" : "bg-[#E6C999]/50"
-                }`}
-              />
-              <span className="inline-flex items-center gap-1 font-semibold text-[#F6F1E9] group-hover:text-[#E6C999]">
-                {item.route.origin}
-                <ArrowRight className="h-2.5 w-2.5 text-[#E6C999]/80" />
-                {item.route.destination}
-              </span>
-              <span className="tabular-nums font-medium text-[#E6C999]">
-                {formatFare(item.price)}
-              </span>
-              <span className={item.toneColor}>{item.verdictLabel}</span>
-            </Link>
-          ))}
+          {track.map((item, idx) =>
+            item.kind === "live" && item.slug ? (
+              <Link
+                key={`${item.id}-${idx}`}
+                href={`/route/${item.slug}`}
+                className="inline-flex items-center gap-2 px-5 text-[11px] whitespace-nowrap hover:text-[#F6F1E9] transition-colors group"
+              >
+                <span
+                  className={`h-1 w-1 rounded-full ${
+                    item.watched ? "bg-[#E6C999]" : "bg-[#E6C999]/50"
+                  }`}
+                />
+                {item.isGlobalTag && (
+                  <span className="text-[9px] uppercase tracking-[0.08em] text-[#74685C]">
+                    Global Live
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1 font-semibold text-[#F6F1E9] group-hover:text-[#E6C999]">
+                  {item.origin}
+                  <ArrowRight className="h-2.5 w-2.5 text-[#E6C999]/80" />
+                  {item.destination}
+                </span>
+                <span className="tabular-nums font-medium text-[#E6C999]">
+                  {formatFare(item.priceInr ?? 0)}
+                </span>
+                <span className={item.toneColor}>{item.verdictLabel}</span>
+              </Link>
+            ) : (
+              <button
+                key={`${item.id}-${idx}`}
+                type="button"
+                onClick={() =>
+                  openAddModal({
+                    origin: item.origin,
+                    destination: item.destination,
+                  })
+                }
+                className="inline-flex items-center gap-2 px-5 text-[11px] whitespace-nowrap hover:text-[#F6F1E9] transition-colors group"
+              >
+                <span className="h-1 w-1 rounded-full bg-[#D4AE6A]/45" />
+                <span className="text-[9px] uppercase tracking-[0.08em] text-[#A89C8E]">
+                  Ready to track
+                </span>
+                <span className="inline-flex items-center gap-1 font-semibold text-[#F6F1E9] group-hover:text-[#E6C999]">
+                  {item.origin}
+                  <ArrowRight className="h-2.5 w-2.5 text-[#E6C999]/75" />
+                  {item.destination}
+                </span>
+              </button>
+            )
+          )}
         </div>
       </div>
     </div>

@@ -6,12 +6,19 @@ import { Calendar, PlaneTakeoff, X } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
 import { usePersonalization } from "@/components/providers/PersonalizationProvider";
 import { getSuggestedRouteForCountry } from "@/lib/geo";
+import { getDefaultTrackingDateIso } from "@/lib/regions";
 import { addRouteSchema } from "@/lib/validation/routeSchema";
 import type { StopsBucket } from "@/lib/types";
 
 const DEFAULT_DEPART_DATE = "2027-01-24";
 
-export function AddRouteModal() {
+export function AddRouteModal({
+  prefillOrigin,
+  prefillDestination,
+}: {
+  prefillOrigin?: string;
+  prefillDestination?: string;
+} = {}) {
   const router = useRouter();
   const { isAddModalOpen, addModalPrefill, closeAddModal, addRoute } = useRoutes();
   const { country, isConvertedCurrency, formatFare, addWatched, setPersonalTarget } =
@@ -28,20 +35,14 @@ export function AddRouteModal() {
   useEffect(() => {
     if (!isAddModalOpen) return;
     const suggested = getSuggestedRouteForCountry(country);
-    if (addModalPrefill?.origin) {
-      setOrigin(addModalPrefill.origin.trim().toUpperCase().slice(0, 3));
-    } else {
-      setOrigin(suggested.origin);
-    }
-    if (addModalPrefill?.destination) {
-      setDestination(
-        addModalPrefill.destination.trim().toUpperCase().slice(0, 3)
-      );
-    } else {
-      setDestination(suggested.destination);
-    }
+    const nextOrigin = addModalPrefill?.origin ?? prefillOrigin ?? suggested.origin;
+    const nextDest =
+      addModalPrefill?.destination ?? prefillDestination ?? suggested.destination;
+    setOrigin(nextOrigin.trim().toUpperCase().slice(0, 3));
+    setDestination(nextDest.trim().toUpperCase().slice(0, 3));
+    setDepartDate(getDefaultTrackingDateIso(35));
     setErrors({});
-  }, [isAddModalOpen, addModalPrefill, country]);
+  }, [isAddModalOpen, addModalPrefill, prefillOrigin, prefillDestination, country]);
 
   useEffect(() => {
     if (!isAddModalOpen) return;

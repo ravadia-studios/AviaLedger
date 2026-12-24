@@ -30,7 +30,7 @@ import {
   TiltGlassCard,
 } from "@/components/ui/MotionPrimitives";
 import { getAirportCityName } from "@/lib/airports";
-import { getSuggestedRouteForCountry } from "@/lib/geo";
+import { getDefaultTrackingDateIso } from "@/lib/regions";
 import {
   computePriceVerdict,
   formatDepartureCountdown,
@@ -39,7 +39,7 @@ import {
   formatStopsLabel,
   rankRoutesForCountry,
 } from "@/lib/format";
-import type { PriceInterval } from "@/lib/types";
+import type { PriceInterval, TrackedRoute } from "@/lib/types";
 
 interface HealthRecentPoll {
   route: string;
@@ -373,14 +373,18 @@ export default function HomePage() {
     searchQuery,
     setSearchQuery,
     openAddModal,
+    addRoute,
   } = useRoutes();
   const {
     country,
     countryName,
+    regionKey,
+    regionProfile,
     currency,
     timezoneShort,
     isWatched,
     toggleWatch,
+    addWatched,
     getPersonalTarget,
     personalTargets,
     viewScope,
@@ -388,13 +392,16 @@ export default function HomePage() {
     hasPersonalWatchlist,
     formatFare,
     copyWatchlistShareUrl,
+    showNotice,
   } = usePersonalization();
 
   const [health, setHealth] = useState<HealthSummaryResponse | null>(null);
   const [healthLoading, setHealthLoading] = useState(false);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
-  const [tableScope, setTableScope] = useState<"all" | "personal">("all");
+  const [browseScope, setBrowseScope] = useState<"region" | "global">("region");
+  const [tableScope, setTableScope] = useState<"region" | "global" | "personal">("region");
   const [shareCopied, setShareCopied] = useState(false);
+  const [activatingPair, setActivatingPair] = useState<string | null>(null);
 
   const [quickOrigin, setQuickOrigin] = useState("DEL");
   const [quickDest, setQuickDest] = useState("BOM");
@@ -406,15 +413,16 @@ export default function HomePage() {
   const [lookupResult, setLookupResult] = useState<LookupResponse | null>(null);
 
   useEffect(() => {
-    if (quickTouchedRef.current) return;
-    const suggested = getSuggestedRouteForCountry(country);
-    setQuickOrigin(suggested.origin);
-    setQuickDest(suggested.destination);
-  }, [country]);
+    setSelectedRouteId(null);
+    if (!quickTouchedRef.current) {
+      setQuickOrigin(regionProfile.quickTrackDefault.origin);
+      setQuickDest(regionProfile.quickTrackDefault.destination);
+    }
+  }, [regionKey, regionProfile.quickTrackDefault.origin, regionProfile.quickTrackDefault.destination]);
 
   useEffect(() => {
     if (!hasPersonalWatchlist && tableScope === "personal") {
-      setTableScope("all");
+      setTableScope("region");
     }
   }, [hasPersonalWatchlist, tableScope]);
 
@@ -425,6 +433,33 @@ export default function HomePage() {
       window.setTimeout(() => setShareCopied(false), 1800);
     }
   };
+
+  const activateRegionalCorridor = useCallback(
+    async (origin: string, destination: string, stops: 0 | 1 = 0) => {
+      const pairKey = `${origin}-${destination}`;
+      if (activatingPair) return;
+      setActivatingPair(pairKey);
+      try {
+        const created = await addRoute({
+          origin,
+          destination,
+          departDate: getDefaultTrackingDateIso(35),
+          stopsBucket: stops === 1 ? "ONE_STOP" : "NONSTOP",
+        });
+        addWatched(created.slug);
+        setViewScope("personal");
+        setSelectedRouteId(created.routeId);
+        showNotice(
+          `Activated live tracking for ${created.origin} → ${created.destination}`
+        );
+      } catch {
+        openAddModal({ origin, destination });
+      } finally {
+        setActivatingPair(null);
+      }
+    },
+    [activatingPair, addRoute, addWatched, setViewScope, showNotice, openAddModal]
+  );
 
   const healthAbortRef = React.useRef<AbortController | null>(null);
 
@@ -467,24 +502,78 @@ export default function HomePage() {
     [rankedRoutes, isWatched]
   );
 
+  const regionHubCodes = useMemo(
+    () => new Set(regionProfile.hubs.map((h) => h.code)),
+    [regionProfile.hubs]
+  );
+
+  const regionCorridorPairs = useMemo(
+    () =>
+      new Set(
+        regionProfile.corridors.map((c) => `${c.origin}-${c.destination}`)
+      ),
+    [regionProfile.corridors]
+  );
+
+  const liveRouteByPair = useMemo(() => {
+    const map = new Map<string, TrackedRoute>();
+    for (const r of rankedRoutes) {
+      const k = `${r.origin}-${r.destination}`;
+      if (!map.has(k)) map.set(k, r);
+    }
+    return map;
+  }, [rankedRoutes]);
+
+  // Live polled routes belonging to the active region
+  const regionLiveRoutes = useMemo(() => {
+    return rankedRoutes.filter((r) => {
+      const pair = `${r.origin}-${r.destination}`;
+      if (regionCorridorPairs.has(pair)) return true;
+      if (regionKey === "IN") return true;
+      return regionHubCodes.has(r.origin) && regionHubCodes.has(r.destination);
+    });
+  }, [rankedRoutes, regionCorridorPairs, regionHubCodes, regionKey]);
+
+  // Regional flagship corridors not yet polled live in Neon
+  const regionReadyCorridors = useMemo(() => {
+    return regionProfile.corridors.filter(
+      (c) => !liveRouteByPair.has(`${c.origin}-${c.destination}`)
+    );
+  }, [regionProfile.corridors, liveRouteByPair]);
+
+  // Effective homepage scope: "personal" | "region" | "global"
+  const effectiveScope: "personal" | "region" | "global" = useMemo(() => {
+    if (hasPersonalWatchlist && viewScope === "personal" && watchedMatchedRoutes.length > 0) {
+      return "personal";
+    }
+    return browseScope;
+  }, [hasPersonalWatchlist, viewScope, watchedMatchedRoutes.length, browseScope]);
+
+  const isRegionEmptyLive =
+    effectiveScope === "region" && regionLiveRoutes.length === 0;
+
   const activeScopeRoutes = useMemo(() => {
-    if (
-      hasPersonalWatchlist &&
-      viewScope === "personal" &&
-      watchedMatchedRoutes.length > 0
-    ) {
+    if (effectiveScope === "personal" && watchedMatchedRoutes.length > 0) {
       return watchedMatchedRoutes;
     }
+    if (effectiveScope === "region") {
+      return regionLiveRoutes;
+    }
     return rankedRoutes;
-  }, [hasPersonalWatchlist, viewScope, watchedMatchedRoutes, rankedRoutes]);
+  }, [effectiveScope, watchedMatchedRoutes, regionLiveRoutes, rankedRoutes]);
 
   const featuredRoute = useMemo(() => {
+    if (isRegionEmptyLive) return null;
     if (selectedRouteId) {
       const found = activeScopeRoutes.find((r) => r.routeId === selectedRouteId);
       if (found) return found;
     }
-    return activeScopeRoutes[0] ?? rankedRoutes[0] ?? null;
-  }, [activeScopeRoutes, rankedRoutes, selectedRouteId]);
+    return activeScopeRoutes[0] ?? null;
+  }, [isRegionEmptyLive, activeScopeRoutes, selectedRouteId]);
+
+  const featuredReadyCorridor = isRegionEmptyLive
+    ? regionReadyCorridors[0] ?? regionProfile.corridors[0] ?? null
+    : null;
 
   const featuredMetrics = featuredRoute
     ? metricsByRouteId.get(featuredRoute.routeId) ?? null
@@ -493,17 +582,63 @@ export default function HomePage() {
     ? intervalsByRouteId.get(featuredRoute.routeId) ?? []
     : [];
 
-  const watchlistRoutes = useMemo(() => {
+  // Unified 3-card strip items (live routes first, then honest ready-to-track corridors in region mode)
+  type StripItem =
+    | { kind: "live"; route: TrackedRoute }
+    | {
+        kind: "ready";
+        origin: string;
+        destination: string;
+        stops: 0 | 1;
+        tag: string;
+      };
+
+  const stripItems = useMemo<StripItem[]>(() => {
+    const out: StripItem[] = [];
+    if (effectiveScope === "region") {
+      const othersLive = regionLiveRoutes.filter(
+        (r) => r.routeId !== featuredRoute?.routeId
+      );
+      for (const r of othersLive) {
+        if (out.length >= 3) break;
+        out.push({ kind: "live", route: r });
+      }
+      for (const c of regionReadyCorridors) {
+        if (out.length >= 3) break;
+        if (
+          featuredReadyCorridor &&
+          c.origin === featuredReadyCorridor.origin &&
+          c.destination === featuredReadyCorridor.destination
+        ) {
+          continue;
+        }
+        out.push({
+          kind: "ready",
+          origin: c.origin,
+          destination: c.destination,
+          stops: c.stops,
+          tag: c.tag,
+        });
+      }
+      return out;
+    }
+
     const others = activeScopeRoutes.filter(
       (r) => r.routeId !== featuredRoute?.routeId
     );
-    if (others.length >= 3) return others.slice(0, 3);
-    if (activeScopeRoutes.length > 1) return activeScopeRoutes.slice(0, 3);
-    const fill = rankedRoutes.filter(
-      (r) => r.routeId !== featuredRoute?.routeId
-    );
-    return [...others, ...fill].slice(0, 3);
-  }, [activeScopeRoutes, rankedRoutes, featuredRoute]);
+    const pool = others.length >= 3 ? others : activeScopeRoutes;
+    for (const r of pool.slice(0, 3)) {
+      out.push({ kind: "live", route: r });
+    }
+    return out;
+  }, [
+    effectiveScope,
+    regionLiveRoutes,
+    regionReadyCorridors,
+    featuredRoute,
+    featuredReadyCorridor,
+    activeScopeRoutes,
+  ]);
 
   const personalStats = useMemo(() => {
     const pool = activeScopeRoutes;
@@ -539,14 +674,55 @@ export default function HomePage() {
     };
   }, [activeScopeRoutes, metricsByRouteId, personalTargets]);
 
-  const filteredRoutes = useMemo(() => {
-    const base =
-      tableScope === "personal" && watchedMatchedRoutes.length > 0
-        ? watchedMatchedRoutes
-        : rankedRoutes;
+  type CorridorTableItem =
+    | { kind: "live"; route: TrackedRoute }
+    | {
+        kind: "ready";
+        origin: string;
+        destination: string;
+        stops: 0 | 1;
+        tag: string;
+      };
+
+  const filteredTableItems = useMemo<CorridorTableItem[]>(() => {
+    let base: CorridorTableItem[];
+    if (tableScope === "personal" && watchedMatchedRoutes.length > 0) {
+      base = watchedMatchedRoutes.map((route) => ({ kind: "live", route }));
+    } else if (tableScope === "region") {
+      base = [
+        ...regionLiveRoutes.map((route) => ({ kind: "live" as const, route })),
+        ...regionReadyCorridors.map((c) => ({
+          kind: "ready" as const,
+          origin: c.origin,
+          destination: c.destination,
+          stops: c.stops,
+          tag: c.tag,
+        })),
+      ];
+    } else {
+      base = rankedRoutes.map((route) => ({ kind: "live", route }));
+    }
+
     const q = searchQuery.trim().toLowerCase();
     if (!q) return base;
-    return base.filter((route) => {
+    return base.filter((item) => {
+      if (item.kind === "ready") {
+        const originCity = getAirportCityName(item.origin).toLowerCase();
+        const destCity = getAirportCityName(item.destination).toLowerCase();
+        return [
+          item.origin,
+          item.destination,
+          originCity,
+          destCity,
+          item.tag,
+          `${item.origin}-${item.destination}`,
+          `${item.origin} ${item.destination}`,
+        ]
+          .join(" ")
+          .toLowerCase()
+          .includes(q);
+      }
+      const route = item.route;
       const metrics = metricsByRouteId.get(route.routeId);
       const originCity = getAirportCityName(route.origin).toLowerCase();
       const destCity = getAirportCityName(route.destination).toLowerCase();
@@ -568,13 +744,22 @@ export default function HomePage() {
         .toLowerCase()
         .includes(q);
     });
-  }, [rankedRoutes, watchedMatchedRoutes, tableScope, metricsByRouteId, searchQuery]);
+  }, [
+    tableScope,
+    watchedMatchedRoutes,
+    regionLiveRoutes,
+    regionReadyCorridors,
+    rankedRoutes,
+    metricsByRouteId,
+    searchQuery,
+  ]);
 
-  const handleLookup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = flightCode.trim();
+  const runLookup = useCallback(async (rawCode: string) => {
+    const trimmed = rawCode.trim();
     if (!trimmed) {
-      setLookupError("Enter a flight number, like EK501 or 6E320.");
+      setLookupError(
+        `Enter a flight number, like ${regionProfile.sampleFlightCodes[0]} or ${regionProfile.sampleFlightCodes[1]}.`
+      );
       setLookupResult(null);
       return;
     }
@@ -597,6 +782,11 @@ export default function HomePage() {
     } finally {
       setLookupLoading(false);
     }
+  }, [regionProfile.sampleFlightCodes]);
+
+  const handleLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runLookup(flightCode);
   };
 
   const lastPolledAt = health?.recentPolls?.[0]?.polledAt ?? null;
@@ -609,10 +799,10 @@ export default function HomePage() {
       <section className="relative pt-2 sm:pt-4">
         <CabinWindowBackdrop />
 
-        {/* Personal Scope Toggle & Shareable Link Bar (visible when 1+ routes watched) */}
-        {hasPersonalWatchlist && (
-          <div className="relative z-10 mb-5 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="inline-flex items-center gap-1 rounded-full bg-[#18120E]/92 border border-[#E8D6B3]/[0.14] p-1 backdrop-blur-md">
+        {/* Regional & Personal Scope Toggle Bar */}
+        <div className="relative z-10 mb-5 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="inline-flex items-center gap-1 rounded-full bg-[#18120E]/92 border border-[#E8D6B3]/[0.14] p-1 backdrop-blur-md overflow-x-auto max-w-full">
+            {hasPersonalWatchlist && (
               <button
                 type="button"
                 onClick={() => {
@@ -620,7 +810,7 @@ export default function HomePage() {
                   setSelectedRouteId(null);
                 }}
                 className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                  viewScope === "personal"
+                  effectiveScope === "personal"
                     ? "bg-[#2B221A] text-[#E6C999] border border-[#E6C999]/30"
                     : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
                 }`}
@@ -628,22 +818,42 @@ export default function HomePage() {
                 <Bookmark className="h-3 w-3 fill-current" />
                 <span>My Watchlist ({watchedMatchedRoutes.length})</span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setViewScope("all");
-                  setSelectedRouteId(null);
-                }}
-                className={`rounded-full px-3.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                  viewScope === "all"
-                    ? "bg-[#2B221A] text-[#F6F1E9] border border-[#E8D6B3]/[0.16]"
-                    : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
-                }`}
-              >
-                All Corridors ({routes.length})
-              </button>
-            </div>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setViewScope("all");
+                setBrowseScope("region");
+                setTableScope("region");
+                setSelectedRouteId(null);
+              }}
+              className={`rounded-full px-3.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                effectiveScope === "region"
+                  ? "bg-[#2B221A] text-[#E6C999] border border-[#E6C999]/30"
+                  : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
+              }`}
+            >
+              {regionProfile.regionLabel}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewScope("all");
+                setBrowseScope("global");
+                setTableScope("global");
+                setSelectedRouteId(null);
+              }}
+              className={`rounded-full px-3.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                effectiveScope === "global"
+                  ? "bg-[#2B221A] text-[#F6F1E9] border border-[#E8D6B3]/[0.16]"
+                  : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
+              }`}
+            >
+              Global Live ({routes.length})
+            </button>
+          </div>
 
+          {hasPersonalWatchlist && (
             <button
               type="button"
               onClick={() => void handleShareWatchlist()}
@@ -661,8 +871,8 @@ export default function HomePage() {
                 </>
               )}
             </button>
-          </div>
-        )}
+          )}
+        </div>
 
         <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
           {/* Left Column: Staggered Editorial Serif + Quick-Track Bar */}
@@ -749,7 +959,7 @@ export default function HomePage() {
 
           {/* Right Column: 3D Tilt Smoked-Bronze Liquid-Glass Featured Fare Card */}
           <div className="lg:col-span-6 anim-rise anim-delay-2">
-            {featuredRoute && featuredMetrics && (
+            {featuredRoute && featuredMetrics ? (
               <TiltGlassCard className="glass-bronze rounded-2xl p-6">
                 <div className="space-y-5">
                   <div className="flex items-start justify-between gap-3">
@@ -872,14 +1082,169 @@ export default function HomePage() {
                   </div>
                 </div>
               </TiltGlassCard>
-            )}
+            ) : featuredReadyCorridor ? (
+              <TiltGlassCard className="glass-bronze rounded-2xl p-6">
+                <div className="space-y-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-xl font-semibold tracking-tight text-[#F6F1E9]">
+                        <span>{featuredReadyCorridor.origin}</span>
+                        <ArrowRight className="h-4 w-4 text-[#E6C999]" />
+                        <span>{featuredReadyCorridor.destination}</span>
+                      </div>
+                      <div className="mt-1 text-xs text-[#A89C8E]">
+                        {getAirportCityName(featuredReadyCorridor.origin)} to{" "}
+                        {getAirportCityName(featuredReadyCorridor.destination)} ·{" "}
+                        {featuredReadyCorridor.tag}
+                      </div>
+                    </div>
+
+                    <span className="rounded-full border border-[#E6C999]/30 bg-[#E6C999]/10 px-3 py-1 text-[11px] font-medium text-[#E6C999] whitespace-nowrap shrink-0">
+                      Ready to Track
+                    </span>
+                  </div>
+
+                  <div className="rounded-xl border border-dashed border-[#E8D6B3]/18 bg-[#110D0A]/65 p-5 space-y-2.5">
+                    <div className="font-editorial text-2xl font-semibold text-[#F6F1E9]">
+                      Ready for Live Tracking
+                    </div>
+                    <p className="text-xs leading-relaxed text-[#A89C8E]">
+                      Activate 1-click monitoring — live fare history in{" "}
+                      {currency} begins on the next scheduled check. Zero
+                      fabricated prices or estimates shown.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      disabled={
+                        activatingPair ===
+                        `${featuredReadyCorridor.origin}-${featuredReadyCorridor.destination}`
+                      }
+                      onClick={() =>
+                        void activateRegionalCorridor(
+                          featuredReadyCorridor.origin,
+                          featuredReadyCorridor.destination,
+                          featuredReadyCorridor.stops
+                        )
+                      }
+                      className="btn-champagne inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-xs font-semibold disabled:opacity-60"
+                    >
+                      {activatingPair ===
+                      `${featuredReadyCorridor.origin}-${featuredReadyCorridor.destination}` ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <span>Activating…</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+                          <span>
+                            Start Tracking {featuredReadyCorridor.origin} →{" "}
+                            {featuredReadyCorridor.destination}
+                          </span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setViewScope("all");
+                        setBrowseScope("global");
+                        setTableScope("global");
+                        setSelectedRouteId(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[#E8D6B3]/16 bg-[#19130E] hover:border-[#E8D6B3]/35 px-4 py-2.5 text-xs font-medium text-[#E6C999] transition-colors"
+                    >
+                      View Global Live Fares →
+                    </button>
+                  </div>
+
+                  <div className="pt-3 border-t border-[#E8D6B3]/[0.09] flex items-center justify-between text-xs">
+                    <span className="text-[#74685C]">
+                      {regionProfile.regionLabel} Flagship Corridor
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openAddModal({
+                          origin: featuredReadyCorridor.origin,
+                          destination: featuredReadyCorridor.destination,
+                        })
+                      }
+                      className="font-medium text-[#E6C999] hover:text-[#F3E1BF] transition-colors"
+                    >
+                      Choose custom date →
+                    </button>
+                  </div>
+                </div>
+              </TiltGlassCard>
+            ) : null}
           </div>
         </div>
 
-        {/* 3-Column Hero Sparkline Watchlist Strip with Spotlight Cards */}
-        {watchlistRoutes.length > 0 && (
+        {/* 3-Column Hero Sparkline / Regional Ready Strip */}
+        {stripItems.length > 0 && (
           <div className="relative z-10 mt-8 grid grid-cols-1 md:grid-cols-3 gap-4 anim-rise anim-delay-4">
-            {watchlistRoutes.map((route) => {
+            {stripItems.map((item) => {
+              if (item.kind === "ready") {
+                const pairKey = `${item.origin}-${item.destination}`;
+                const isActivating = activatingPair === pairKey;
+                return (
+                  <SpotlightCard
+                    key={`strip-ready-${regionKey}-${pairKey}`}
+                    className="rounded-2xl bg-[#15100C]/90 border border-dashed border-[#E8D6B3]/18 hover:border-[#E6C999]/40 p-4 transition-colors"
+                  >
+                    <div className="space-y-3 h-full flex flex-col justify-between">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 text-sm font-semibold text-[#F6F1E9]">
+                            <span>{item.origin}</span>
+                            <ArrowRight className="h-3 w-3 text-[#E6C999]" />
+                            <span>{item.destination}</span>
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[#A89C8E] leading-snug">
+                            {getAirportCityName(item.origin)} to{" "}
+                            {getAirportCityName(item.destination)}
+                          </div>
+                        </div>
+                        <span className="rounded-full border border-[#E6C999]/25 bg-[#E6C999]/10 px-2 py-0.5 text-[10px] font-medium text-[#E6C999] shrink-0 whitespace-nowrap">
+                          Ready
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between pt-2 border-t border-[#E8D6B3]/[0.07]">
+                        <span className="text-[10px] text-[#74685C] truncate">
+                          {item.tag}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isActivating}
+                          onClick={() =>
+                            void activateRegionalCorridor(
+                              item.origin,
+                              item.destination,
+                              item.stops
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-full border border-[#E6C999]/30 bg-[#221B15] hover:border-[#E6C999]/55 px-2.5 py-0.5 text-[10px] font-semibold text-[#E6C999] transition-colors disabled:opacity-60"
+                        >
+                          {isActivating ? (
+                            <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                          ) : (
+                            <Plus className="h-2.5 w-2.5" />
+                          )}
+                          <span>Track Live</span>
+                        </button>
+                      </div>
+                    </div>
+                  </SpotlightCard>
+                );
+              }
+
+              const route = item.route;
               const m = metricsByRouteId.get(route.routeId);
               if (!m) return null;
               const ivs = intervalsByRouteId.get(route.routeId) ?? [];
@@ -986,74 +1351,123 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* Personal / Country-Scoped Stats Strip */}
-      <div className="relative z-10 rounded-2xl border border-[#E8D6B3]/[0.11] overflow-hidden grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#E8D6B3]/[0.09]">
-        <div className="bg-[#15100C] p-4 sm:p-5 space-y-1">
-          <div className="text-[11px] text-[#A89C8E]">
-            {hasPersonalWatchlist && viewScope === "personal"
-              ? "Your Watched Routes"
-              : "Tracked Corridors"}
+      {/* Personal / Region-Scoped Stats Strip */}
+      {isRegionEmptyLive ? (
+        <div className="relative z-10 rounded-2xl border border-[#E8D6B3]/[0.11] overflow-hidden grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#E8D6B3]/[0.09]">
+          <div className="bg-[#15100C] p-4 sm:p-5 space-y-1">
+            <div className="text-[11px] text-[#A89C8E]">Regional Corridors</div>
+            <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#F6F1E9]">
+              {regionProfile.corridors.length} flagship
+            </div>
+            <div className="text-[10px] text-[#74685C] truncate">
+              {regionProfile.regionLabel} gateways
+            </div>
           </div>
-          <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#F6F1E9]">
-            <AnimatedCounter value={personalStats.count} />
+          <div className="bg-[#15100C] p-4 sm:p-5 space-y-1">
+            <div className="text-[11px] text-[#A89C8E]">Live in Region</div>
+            <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#E6C999]">
+              0 live · {regionReadyCorridors.length} ready
+            </div>
+            <div className="text-[10px] text-[#74685C] truncate">
+              Activate any corridor in 1 click
+            </div>
           </div>
-          <div className="text-[10px] text-[#74685C] truncate">
-            {hasPersonalWatchlist && viewScope === "personal"
-              ? "Synced to this browser"
-              : `Ranked for ${countryName}`}
+          <div className="bg-[#15100C] p-4 sm:p-5 space-y-1">
+            <div className="text-[11px] text-[#A89C8E]">Global Live Network</div>
+            <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#34D399]">
+              {routes.length} live
+            </div>
+            <div className="text-[10px] text-[#74685C] truncate">
+              Active automated polling
+            </div>
+          </div>
+          <div className="bg-[#15100C] p-4 sm:p-5 space-y-1">
+            <div className="text-[11px] text-[#A89C8E]">Active Region</div>
+            <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#F6F1E9]">
+              {country} · {currency} · {timezoneShort}
+            </div>
+            <div className="text-[10px] text-[#74685C] truncate">
+              {countryName} display
+            </div>
           </div>
         </div>
+      ) : (
+        <div className="relative z-10 rounded-2xl border border-[#E8D6B3]/[0.11] overflow-hidden grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#E8D6B3]/[0.09]">
+          <div className="bg-[#15100C] p-4 sm:p-5 space-y-1">
+            <div className="text-[11px] text-[#A89C8E]">
+              {effectiveScope === "personal"
+                ? "Your Watched Routes"
+                : effectiveScope === "region"
+                  ? `Live in ${regionProfile.regionLabel}`
+                  : "Tracked Corridors"}
+            </div>
+            <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#F6F1E9]">
+              <AnimatedCounter value={personalStats.count} />
+            </div>
+            <div className="text-[10px] text-[#74685C] truncate">
+              {effectiveScope === "personal"
+                ? "Synced to this browser"
+                : effectiveScope === "region"
+                  ? `${regionReadyCorridors.length} more ready to track`
+                  : `Ranked for ${countryName}`}
+            </div>
+          </div>
 
-        <div className="bg-[#15100C] p-4 sm:p-5 space-y-1">
-          <div className="text-[11px] text-[#A89C8E]">Lowest Fare</div>
-          <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#34D399]">
-            {personalStats.lowestFareInr !== null ? (
-              formatFare(personalStats.lowestFareInr)
-            ) : (
-              "—"
-            )}
+          <div className="bg-[#15100C] p-4 sm:p-5 space-y-1">
+            <div className="text-[11px] text-[#A89C8E]">Lowest Fare</div>
+            <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#34D399]">
+              {personalStats.lowestFareInr !== null ? (
+                formatFare(personalStats.lowestFareInr)
+              ) : (
+                "—"
+              )}
+            </div>
+            <div className="text-[10px] text-[#74685C] truncate">
+              {personalStats.lowestFarePair || "Updating"}
+            </div>
           </div>
-          <div className="text-[10px] text-[#74685C] truncate">
-            {personalStats.lowestFarePair || "Updating"}
-          </div>
-        </div>
 
-        <div className="bg-[#15100C] p-4 sm:p-5 space-y-1">
-          <div className="text-[11px] text-[#A89C8E]">Best Drop vs Typical</div>
-          <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#E6C999]">
-            {personalStats.bestDropPct < 0
-              ? `${personalStats.bestDropPct.toFixed(0)}%`
-              : "Steady"}
+          <div className="bg-[#15100C] p-4 sm:p-5 space-y-1">
+            <div className="text-[11px] text-[#A89C8E]">Best Drop vs Typical</div>
+            <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#E6C999]">
+              {personalStats.bestDropPct < 0
+                ? `${personalStats.bestDropPct.toFixed(0)}%`
+                : "Steady"}
+            </div>
+            <div className="text-[10px] text-[#74685C] truncate">
+              {personalStats.bestDropPct < 0
+                ? personalStats.bestDropPair
+                : "Within typical range"}
+            </div>
           </div>
-          <div className="text-[10px] text-[#74685C] truncate">
-            {personalStats.bestDropPct < 0
-              ? personalStats.bestDropPair
-              : "Within typical range"}
-          </div>
-        </div>
 
-        <div className="bg-[#15100C] p-4 sm:p-5 space-y-1">
-          <div className="text-[11px] text-[#A89C8E]">
-            {personalStats.targetCount > 0 ? "Personal Targets" : "Local View"}
-          </div>
-          <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#F6F1E9]">
-            {personalStats.targetCount > 0
-              ? personalStats.targetCount
-              : `${currency} · ${timezoneShort}`}
-          </div>
-          <div className="text-[10px] text-[#74685C] truncate">
-            {personalStats.targetCount > 0
-              ? `Saved caps · ${currency}`
-              : `${countryName} auto-view`}
+          <div className="bg-[#15100C] p-4 sm:p-5 space-y-1">
+            <div className="text-[11px] text-[#A89C8E]">
+              {personalStats.targetCount > 0 ? "Personal Targets" : "Local View"}
+            </div>
+            <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#F6F1E9]">
+              {personalStats.targetCount > 0
+                ? personalStats.targetCount
+                : `${currency} · ${timezoneShort}`}
+            </div>
+            <div className="text-[10px] text-[#74685C] truncate">
+              {personalStats.targetCount > 0
+                ? `Saved caps · ${currency}`
+                : `${countryName} auto-view`}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Subtle Champagne Section Divider */}
       <div className="h-px w-full bg-gradient-to-r from-transparent via-[#E8D6B3]/18 to-transparent" />
 
       {/* ANIMATED FLIGHT CORRIDOR ARC MAP */}
-      <RouteArcNetwork />
+      <RouteArcNetwork
+        onActivateCorridor={(origin, destination) =>
+          openAddModal({ origin, destination })
+        }
+      />
 
       {/* HOW FARE PROTECTION WORKS — 3-Card Animated Spotlight Bento */}
       <RevealOnScroll>
@@ -1122,8 +1536,8 @@ export default function HomePage() {
                   Typical-Range Intelligence
                 </h3>
                 <p className="text-xs leading-relaxed text-[#A89C8E]">
-                  Every live INR quote is measured against its own route range
-                  so you know at a glance when to book or wait.
+                  Every live {currency} fare is measured against its own route
+                  range so you know at a glance when to book or wait.
                 </p>
               </div>
             </SpotlightCard>
@@ -1137,9 +1551,12 @@ export default function HomePage() {
                 </div>
                 <div className="rounded-lg border border-[#E8D6B3]/[0.12] bg-[#120D0A] px-2.5 py-1.5 text-[10px] leading-tight text-right">
                   <div className="font-semibold text-[#F6F1E9] tabular-nums">
-                    DEL → BOM · {formatFare(4490)}
+                    {regionProfile.bentoPreview.pair} ·{" "}
+                    {formatFare(regionProfile.bentoPreview.examplePriceInr)}
                   </div>
-                  <div className="text-[#34D399]">Target alert sent</div>
+                  <div className="text-[#34D399]">
+                    {regionProfile.bentoPreview.label}
+                  </div>
                 </div>
               </div>
               <div className="space-y-1.5">
@@ -1162,16 +1579,22 @@ export default function HomePage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4 border-b border-[#E8D6B3]/[0.09]">
             <div>
               <h2 className="font-editorial text-xl font-semibold text-[#F6F1E9]">
-                All Tracked Corridors
+                {tableScope === "personal"
+                  ? "Your Watched Corridors"
+                  : tableScope === "region"
+                    ? `${regionProfile.regionLabel} Corridors`
+                    : "All Tracked Corridors"}
               </h2>
               <p className="text-xs text-[#A89C8E]">
-                Click any route for full fare history and email drop alerts.
+                {tableScope === "region"
+                  ? "Live polled routes and flagship regional corridors ready to activate."
+                  : "Click any route for full fare history and email drop alerts."}
               </p>
             </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full sm:w-auto">
-              {hasPersonalWatchlist && (
-                <div className="inline-flex items-center gap-0.5 rounded-full bg-[#19130E] border border-[#E8D6B3]/[0.10] p-0.5 self-start sm:self-auto">
+              <div className="inline-flex items-center gap-0.5 rounded-full bg-[#19130E] border border-[#E8D6B3]/[0.10] p-0.5 self-start sm:self-auto">
+                {hasPersonalWatchlist && (
                   <button
                     type="button"
                     onClick={() => setTableScope("personal")}
@@ -1181,21 +1604,32 @@ export default function HomePage() {
                         : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
                     }`}
                   >
-                    My Watchlist
+                    Watchlist
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setTableScope("all")}
-                    className={`rounded-full px-3 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
-                      tableScope === "all"
-                        ? "bg-[#2B221A] text-[#F6F1E9] border border-[#E8D6B3]/[0.14]"
-                        : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
-                    }`}
-                  >
-                    All
-                  </button>
-                </div>
-              )}
+                )}
+                <button
+                  type="button"
+                  onClick={() => setTableScope("region")}
+                  className={`rounded-full px-3 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                    tableScope === "region"
+                      ? "bg-[#2B221A] text-[#E6C999] border border-[#E6C999]/30"
+                      : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
+                  }`}
+                >
+                  {regionProfile.regionLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTableScope("global")}
+                  className={`rounded-full px-3 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                    tableScope === "global"
+                      ? "bg-[#2B221A] text-[#F6F1E9] border border-[#E8D6B3]/[0.14]"
+                      : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
+                  }`}
+                >
+                  Global Live
+                </button>
+              </div>
 
               <div className="relative w-full sm:w-64">
                 <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#74685C]" />
@@ -1235,7 +1669,7 @@ export default function HomePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E8D6B3]/[0.07] text-xs">
-                {filteredRoutes.length === 0 ? (
+                {filteredTableItems.length === 0 ? (
                   <tr>
                     <td
                       colSpan={6}
@@ -1245,7 +1679,76 @@ export default function HomePage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredRoutes.map((route) => {
+                  filteredTableItems.map((item) => {
+                    if (item.kind === "ready") {
+                      const pairKey = `${item.origin}-${item.destination}`;
+                      const isActivating = activatingPair === pairKey;
+                      return (
+                        <tr
+                          key={`tbl-ready-${regionKey}-${pairKey}`}
+                          className="hover:bg-[#1E1712] transition-colors"
+                        >
+                          <td className="py-4 pl-5 pr-3">
+                            <div className="flex items-center gap-2.5">
+                              <span className="flex h-7 w-7 items-center justify-center rounded-full border border-dashed border-[#E6C999]/35 bg-[#19130E] text-[#E6C999] shrink-0">
+                                <Plus className="h-3.5 w-3.5" />
+                              </span>
+                              <div>
+                                <div className="flex items-center gap-2 text-sm font-semibold text-[#F6F1E9]">
+                                  <span>{item.origin}</span>
+                                  <ArrowRight className="h-3.5 w-3.5 text-[#E6C999]" />
+                                  <span>{item.destination}</span>
+                                </div>
+                                <div className="mt-1 text-[11px] text-[#A89C8E]">
+                                  {getAirportCityName(item.origin)} to{" "}
+                                  {getAirportCityName(item.destination)} ·{" "}
+                                  {item.tag}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-4 px-3 whitespace-nowrap text-xs text-[#74685C]">
+                            Flexible · +35d
+                          </td>
+                          <td className="py-4 px-3 text-right whitespace-nowrap text-xs text-[#A89C8E]">
+                            Pending activation
+                          </td>
+                          <td className="py-4 px-5 min-w-[210px]">
+                            <span className="inline-flex items-center rounded-full border border-dashed border-[#E8D6B3]/[0.16] bg-[#19130E] px-2.5 py-0.5 text-[10px] text-[#A89C8E]">
+                              Starts on next scheduled check
+                            </span>
+                          </td>
+                          <td className="py-4 px-3 whitespace-nowrap">
+                            <span className="inline-flex items-center rounded-full border border-[#E6C999]/25 bg-[#E6C999]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#E6C999]">
+                              Ready to Track
+                            </span>
+                          </td>
+                          <td className="py-4 pl-3 pr-5 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              disabled={isActivating}
+                              onClick={() =>
+                                void activateRegionalCorridor(
+                                  item.origin,
+                                  item.destination,
+                                  item.stops
+                                )
+                              }
+                              className="inline-flex items-center gap-1 rounded-full border border-[#E6C999]/35 bg-[#2B221A] hover:border-[#E6C999]/60 px-3 py-1 text-[11px] font-semibold text-[#E6C999] transition-colors disabled:opacity-60"
+                            >
+                              {isActivating ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <Plus className="h-3 w-3" />
+                              )}
+                              <span>Track Live</span>
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    }
+
+                    const route = item.route;
                     const metrics = metricsByRouteId.get(route.routeId);
                     if (!metrics) return null;
                     const best = metrics.currentBestInterval;
@@ -1417,7 +1920,60 @@ export default function HomePage() {
 
           {/* Mobile Cards */}
           <div className="md:hidden divide-y divide-[#E8D6B3]/[0.07]">
-            {filteredRoutes.map((route) => {
+            {filteredTableItems.map((item) => {
+              if (item.kind === "ready") {
+                const pairKey = `${item.origin}-${item.destination}`;
+                const isActivating = activatingPair === pairKey;
+                return (
+                  <div
+                    key={`mob-ready-${regionKey}-${pairKey}`}
+                    className="w-full text-left p-4 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-sm font-semibold text-[#F6F1E9]">
+                          <span>{item.origin}</span>
+                          <ArrowRight className="h-3.5 w-3.5 text-[#E6C999]" />
+                          <span>{item.destination}</span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[#A89C8E] truncate">
+                          {getAirportCityName(item.origin)} to{" "}
+                          {getAirportCityName(item.destination)} · {item.tag}
+                        </div>
+                      </div>
+                      <span className="rounded-full border border-[#E6C999]/25 bg-[#E6C999]/10 px-2.5 py-0.5 text-[10px] font-medium text-[#E6C999] shrink-0 whitespace-nowrap">
+                        Ready to Track
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-[#74685C]">
+                        Starts on next scheduled check
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isActivating}
+                        onClick={() =>
+                          void activateRegionalCorridor(
+                            item.origin,
+                            item.destination,
+                            item.stops
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-full border border-[#E6C999]/35 bg-[#2B221A] px-3 py-1 text-[10px] font-semibold text-[#E6C999] disabled:opacity-60"
+                      >
+                        {isActivating ? (
+                          <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                        ) : (
+                          <Plus className="h-2.5 w-2.5" />
+                        )}
+                        <span>Track Live</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
+              const route = item.route;
               const metrics = metricsByRouteId.get(route.routeId);
               if (!metrics) return null;
               const originCity = getAirportCityName(route.origin);
@@ -1566,7 +2122,7 @@ export default function HomePage() {
                     type="text"
                     value={flightCode}
                     onChange={(e) => setFlightCode(e.target.value)}
-                    placeholder="e.g. EK501, 6E320, AI101"
+                    placeholder={`e.g. ${regionProfile.sampleFlightCodes.join(", ")}`}
                     className="glass-input h-10 w-full rounded-full pl-9 pr-8 text-xs uppercase tracking-wider placeholder:normal-case placeholder:tracking-normal"
                   />
                   {(flightCode || lookupResult || lookupError) && (
@@ -1597,6 +2153,26 @@ export default function HomePage() {
                 </button>
               </div>
             </form>
+
+            {/* Region-aware quick-try flight pills */}
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <span className="text-[#74685C] mr-1">
+                Try ({regionProfile.regionLabel}):
+              </span>
+              {regionProfile.sampleFlightCodes.map((code) => (
+                <button
+                  key={code}
+                  type="button"
+                  onClick={() => {
+                    setFlightCode(code);
+                    void runLookup(code);
+                  }}
+                  className="rounded-full border border-[#E8D6B3]/[0.14] bg-[#19130E]/90 hover:border-[#E6C999]/40 px-2.5 py-0.5 text-[11px] font-medium text-[#E6C999] transition-colors"
+                >
+                  {code}
+                </button>
+              ))}
+            </div>
 
             {lookupError && (
               <div className="rounded-xl border border-[#F07167]/25 bg-[#F07167]/12 px-4 py-2.5 text-xs text-[#F07167]">

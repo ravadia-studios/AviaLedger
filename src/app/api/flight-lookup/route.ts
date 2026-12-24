@@ -17,6 +17,21 @@ const IATA_TO_ICAO: Record<string, string> = {
   EY: "ETD",
   QR: "QTR",
   FZ: "FDB",
+  AA: "AAL",
+  DL: "DAL",
+  UA: "UAL",
+  BA: "BAW",
+  VS: "VIR",
+  LH: "DLH",
+  AF: "AFR",
+  KL: "KLM",
+  SQ: "SIA",
+  LX: "SWR",
+  IB: "IBE",
+  CX: "CPA",
+  QF: "QFA",
+  NH: "ANA",
+  JL: "JAL",
 };
 
 interface AdsbdbAirline {
