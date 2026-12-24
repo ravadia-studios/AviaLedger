@@ -221,7 +221,7 @@ export async function GET(request: NextRequest) {
   try {
     lookupResult = await fetchAdsbdb(normalized);
 
-    if (lookupResult.status === 404) {
+    if (lookupResult.status !== 200 || !lookupResult.flightroute) {
       const prefix = normalized.slice(0, 2);
       const rest = normalized.slice(2);
       const icaoPrefix = IATA_TO_ICAO[prefix];
