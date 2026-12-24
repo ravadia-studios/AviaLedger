@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import html
 import json
 import os
 import random
@@ -1819,7 +1820,7 @@ def poll_single_route(
                         item.stops,
                         item.duration_min,
                         item.price_inr,
-                        source_layer[:16],
+                        source_layer[:32],
                         True,
                         now_utc,
                         None,
@@ -1942,6 +1943,38 @@ def ensure_alert_schema(conn: psycopg.Connection[dict[str, Any]]) -> None:
                 ADD COLUMN IF NOT EXISTS subscription_id TEXT REFERENCES route_alert_subscriptions(id) ON DELETE SET NULL
                 """
             )
+            cur.execute(
+                """
+                ALTER TABLE route_alert_subscriptions
+                  ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ,
+                  ADD COLUMN IF NOT EXISTS verification_token TEXT UNIQUE,
+                  ADD COLUMN IF NOT EXISTS verification_sent_at TIMESTAMPTZ,
+                  ADD COLUMN IF NOT EXISTS pending_target_price_inr INTEGER,
+                  ADD COLUMN IF NOT EXISTS pending_notify_on_drop BOOLEAN
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS subscription_rate_events (
+                    id TEXT PRIMARY KEY,
+                    ip_hash TEXT NOT NULL,
+                    email_hash TEXT NOT NULL,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )
+                """
+            )
+            cur.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_sub_rate_ip_created
+                ON subscription_rate_events (ip_hash, created_at DESC)
+                """
+            )
+            cur.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_sub_rate_email_created
+                ON subscription_rate_events (email_hash, created_at DESC)
+                """
+            )
 
 
 def _format_ist_now() -> str:
@@ -2025,7 +2058,8 @@ def build_alert_email(
     source_layer: str,
     unsubscribe_url: str | None = None,
 ) -> tuple[str, str, str]:
-    """Build dark-minimal HTML and plain-text fare alert email."""
+    """Build First Class Lounge HTML and plain-text fare alert email."""
+    logo_url = "https://avialedger-zeta.vercel.app/images/avialedger-logo.png"
     slug = f"{origin.lower()}-{destination.lower()}-{depart_str}"
     route_url = f"https://avialedger-zeta.vercel.app/route/{slug}"
     stops_label = "Nonstop" if cheapest.stops == 0 else f"{cheapest.stops} stop(s)"
@@ -2046,14 +2080,27 @@ def build_alert_email(
     elif target_price:
         delta_line = f"Target: INR {target_price:,}"
 
+    safe_origin = html.escape(str(origin), quote=True)
+    safe_dest = html.escape(str(destination), quote=True)
+    safe_depart = html.escape(str(depart_str), quote=True)
+    safe_trigger = html.escape(str(trigger_label), quote=True)
+    safe_airline = html.escape(str(cheapest.airline_code), quote=True)
+    safe_flights = html.escape(str(cheapest.flight_numbers), quote=True)
+    safe_stops = html.escape(str(stops_label), quote=True)
+    safe_delta = html.escape(str(delta_line or f"Source: {source_layer}"), quote=True)
+    safe_source = html.escape(str(source_layer), quote=True)
+    safe_ist = html.escape(str(ist_str), quote=True)
+    safe_route_url = html.escape(route_url, quote=True)
+    safe_logo_url = html.escape(logo_url, quote=True)
+
     unsub_text = (
         f"\nUnsubscribe from alerts for this route: {unsubscribe_url}\n"
         if unsubscribe_url
         else ""
     )
     unsub_html = (
-        f'<div style="margin-top:16px;padding-top:12px;border-top:1px solid #27272A;font-size:11px;color:#71717A;">'
-        f'<a href="{unsubscribe_url}" style="color:#A1A1AA;text-decoration:underline;">'
+        f'<div style="margin-top:18px;padding-top:14px;border-top:1px solid rgba(232,214,179,0.12);font-size:11px;color:#74685C;">'
+        f'<a href="{html.escape(unsubscribe_url, quote=True)}" style="color:#A89C8E;text-decoration:underline;">'
         f'Unsubscribe from alerts for this route</a></div>'
         if unsubscribe_url
         else ""
@@ -2071,17 +2118,21 @@ def build_alert_email(
         f"{unsub_text}"
     )
     html_content = f"""
-    <div style="background:#0B0D12;color:#F4F4F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:24px;border-radius:12px;border:1px solid #27272A;max-width:520px;">
-      <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#38BDF8;font-weight:600;">{trigger_label}</div>
-      <h2 style="margin:6px 0 4px 0;font-size:22px;color:#FFFFFF;">{origin} &rarr; {destination}</h2>
-      <div style="font-size:12px;color:#A1A1AA;margin-bottom:16px;">Depart {depart_str} &middot; {cheapest.airline_code} ({cheapest.flight_numbers}) &middot; {stops_label}</div>
-      <div style="background:#12151D;border:1px solid #27272A;border-radius:10px;padding:14px 16px;margin-bottom:16px;">
-        <div style="font-size:11px;color:#A1A1AA;">Current Cheapest Fare</div>
-        <div style="font-size:28px;font-weight:700;color:#34D399;margin-top:2px;">&#8377;{cheapest.price_inr:,}</div>
-        <div style="font-size:12px;color:#D4D4D8;margin-top:6px;">{delta_line or f"Source: {source_layer}"}</div>
+    <div style="background:#0D0A08;color:#F6F1E9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:28px;border-radius:16px;border:1px solid rgba(232,214,179,0.16);max-width:520px;">
+      <div style="display:inline-flex;align-items:center;gap:8px;margin-bottom:14px;">
+        <img src="{safe_logo_url}" alt="AviaLedger" width="28" height="28" style="display:block;object-fit:contain;" />
+        <span style="font-size:11px;text-transform:uppercase;letter-spacing:0.14em;color:#E6C999;font-weight:600;">AVIALEDGER</span>
       </div>
-      <div style="font-size:11px;color:#71717A;margin-bottom:16px;">Source: {source_layer} &middot; {ist_str}</div>
-      <a href="{route_url}" style="display:inline-block;background:#00B8EE;color:#05070A;text-decoration:none;font-weight:600;font-size:12px;padding:10px 16px;border-radius:8px;">Open Route Telemetry</a>
+      <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.1em;color:#E6C999;font-weight:600;">{safe_trigger}</div>
+      <h2 style="margin:6px 0 4px 0;font-size:22px;color:#F6F1E9;">{safe_origin} &rarr; {safe_dest}</h2>
+      <div style="font-size:12px;color:#A89C8E;margin-bottom:16px;">Depart {safe_depart} &middot; {safe_airline} ({safe_flights}) &middot; {safe_stops}</div>
+      <div style="background:#15100C;border:1px solid rgba(232,214,179,0.16);border-radius:12px;padding:16px;margin-bottom:18px;">
+        <div style="font-size:11px;color:#A89C8E;">Current Cheapest Fare</div>
+        <div style="font-size:28px;font-weight:700;color:#34D399;margin-top:2px;">&#8377;{cheapest.price_inr:,}</div>
+        <div style="font-size:12px;color:#E6C999;margin-top:6px;">{safe_delta}</div>
+      </div>
+      <div style="font-size:11px;color:#74685C;margin-bottom:18px;">Source: {safe_source} &middot; {safe_ist}</div>
+      <a href="{safe_route_url}" style="display:inline-block;background:linear-gradient(135deg,#F3E1BF 0%,#D4AE6A 100%);color:#140F0A;text-decoration:none;font-weight:600;font-size:13px;padding:11px 22px;border-radius:9999px;">Open Route Telemetry</a>
       {unsub_html}
     </div>
     """.strip()
@@ -2427,13 +2478,16 @@ def maybe_send_setup_test_alert(
               ON pi.route_id = tr.route_id
              AND pi.valid_to IS NULL
             WHERE tr.subscriber_count > 0
-              AND tr.depart_date >= CURRENT_DATE
+              AND tr.depart_date >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date
             ORDER BY tr.route_id, pi.price_inr ASC NULLS LAST
             """
         )
         active_rows = list(cur.fetchall())
 
+    logo_url = "https://avialedger-zeta.vercel.app/images/avialedger-logo.png"
+    safe_logo_url = html.escape(logo_url, quote=True)
     ist_str = _format_ist_now()
+    safe_ist = html.escape(ist_str, quote=True)
     text_lines = [
         "AviaLedger Brevo Alerts Connected",
         f"Verified at: {ist_str}",
@@ -2450,23 +2504,27 @@ def maybe_send_setup_test_alert(
         price_txt = f"INR {int(price):,}" if price is not None else "No active fare"
         text_lines.append(f"- {orig} -> {dest} ({dep}): {price_txt} [{src}]")
         html_items.append(
-            f'<li style="margin:6px 0;color:#E4E4E7;"><strong>{orig} &rarr; {dest}</strong> '
-            f'<span style="color:#A1A1AA;">({dep})</span>: '
-            f'<span style="color:#34D399;font-weight:600;">{price_txt}</span> '
-            f'<span style="color:#38BDF8;font-size:11px;">[{src}]</span></li>'
+            f'<li style="margin:7px 0;color:#F6F1E9;"><strong>{html.escape(orig, quote=True)} &rarr; {html.escape(dest, quote=True)}</strong> '
+            f'<span style="color:#A89C8E;">({html.escape(dep, quote=True)})</span>: '
+            f'<span style="color:#34D399;font-weight:600;">{html.escape(price_txt, quote=True)}</span> '
+            f'<span style="color:#E6C999;font-size:11px;">[{html.escape(src, quote=True)}]</span></li>'
         )
 
     subject = "AviaLedger Brevo Alerts Connected"
     text_content = "\n".join(text_lines) + "\n\nhttps://avialedger-zeta.vercel.app\n"
     html_content = f"""
-    <div style="background:#0B0D12;color:#F4F4F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:24px;border-radius:12px;border:1px solid #27272A;max-width:520px;">
-      <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#38BDF8;font-weight:600;">Setup Verification</div>
-      <h2 style="margin:6px 0 6px 0;font-size:20px;color:#FFFFFF;">AviaLedger Brevo Alerts Connected</h2>
-      <p style="margin:0 0 14px 0;font-size:12px;color:#A1A1AA;">Verified {ist_str}. Price-drop, all-time-low, and target-fare alerts are now active.</p>
-      <ul style="padding-left:18px;margin:0 0 16px 0;font-size:13px;">
-        {''.join(html_items) or '<li style="color:#A1A1AA;">No active routes yet.</li>'}
+    <div style="background:#0D0A08;color:#F6F1E9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:28px;border-radius:16px;border:1px solid rgba(232,214,179,0.16);max-width:520px;">
+      <div style="display:inline-flex;align-items:center;gap:8px;margin-bottom:14px;">
+        <img src="{safe_logo_url}" alt="AviaLedger" width="28" height="28" style="display:block;object-fit:contain;" />
+        <span style="font-size:11px;text-transform:uppercase;letter-spacing:0.14em;color:#E6C999;font-weight:600;">AVIALEDGER</span>
+      </div>
+      <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.1em;color:#E6C999;font-weight:600;">Setup Verification</div>
+      <h2 style="margin:6px 0 6px 0;font-size:20px;color:#F6F1E9;">AviaLedger Brevo Alerts Connected</h2>
+      <p style="margin:0 0 14px 0;font-size:12px;color:#A89C8E;">Verified {safe_ist}. Price-drop, all-time-low, and target-fare alerts are now active.</p>
+      <ul style="padding-left:18px;margin:0 0 18px 0;font-size:13px;background:#15100C;border:1px solid rgba(232,214,179,0.12);border-radius:12px;padding-top:12px;padding-bottom:12px;padding-right:16px;">
+        {''.join(html_items) or '<li style="color:#A89C8E;">No active routes yet.</li>'}
       </ul>
-      <a href="https://avialedger-zeta.vercel.app" style="display:inline-block;background:#00B8EE;color:#05070A;text-decoration:none;font-weight:600;font-size:12px;padding:10px 16px;border-radius:8px;">Open AviaLedger Dashboard</a>
+      <a href="https://avialedger-zeta.vercel.app" style="display:inline-block;background:linear-gradient(135deg,#F3E1BF 0%,#D4AE6A 100%);color:#140F0A;text-decoration:none;font-weight:600;font-size:13px;padding:11px 22px;border-radius:9999px;">Open AviaLedger Dashboard</a>
     </div>
     """.strip()
 
@@ -2503,7 +2561,7 @@ def fetch_due_routes(
                 SELECT *
                 FROM tracked_routes
                 WHERE subscriber_count > 0
-                  AND depart_date >= CURRENT_DATE
+                  AND depart_date >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date
                 ORDER BY next_poll_at ASC
                 LIMIT %s
                 """,
@@ -2515,7 +2573,7 @@ def fetch_due_routes(
                 SELECT *
                 FROM tracked_routes
                 WHERE subscriber_count > 0
-                  AND depart_date >= CURRENT_DATE
+                  AND depart_date >= (NOW() AT TIME ZONE 'Asia/Kolkata')::date
                   AND next_poll_at <= NOW()
                 ORDER BY next_poll_at ASC
                 LIMIT %s

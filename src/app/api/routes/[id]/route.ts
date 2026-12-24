@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { ensureDatabaseReady } from "@/lib/db/bootstrap";
 import { getSql } from "@/lib/db/neon";
@@ -10,10 +11,32 @@ function sanitizeError(err: unknown): string {
   return message.replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted-db-url]");
 }
 
+function isAuthorizedAdmin(request: NextRequest): boolean {
+  const expected = (process.env.AVIALEDGER_ADMIN_TOKEN ?? "").trim();
+  if (!expected) return false;
+
+  const authHeader = request.headers.get("authorization") ?? "";
+  if (!authHeader.startsWith("Bearer ")) return false;
+  const provided = authHeader.slice(7).trim();
+  if (!provided) return false;
+
+  const expectedBuf = Buffer.from(expected, "utf8");
+  const providedBuf = Buffer.from(provided, "utf8");
+  if (expectedBuf.length !== providedBuf.length) return false;
+  return crypto.timingSafeEqual(expectedBuf, providedBuf);
+}
+
 export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  if (!isAuthorizedAdmin(request)) {
+    return NextResponse.json(
+      { ok: false, error: "Unauthorized" },
+      { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const { id } = await context.params;
   const routeId = String(id ?? "").trim();
   if (!routeId) {

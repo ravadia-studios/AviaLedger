@@ -1,12 +1,6 @@
 name: Poll Flight Prices
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "worker/**"
-      - ".github/workflows/poll-flights.yml"
   schedule:
     - cron: "17 */2 * * *"
   workflow_dispatch:
