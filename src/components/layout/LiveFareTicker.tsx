@@ -32,11 +32,8 @@ export function LiveFareTicker() {
   const track = [...items, ...items];
 
   return (
-    <div className="anim-ticker-wrap relative z-30 h-8 w-full overflow-hidden border-b border-[#E8D6B3]/[0.07] bg-[#120D0A]/95">
-      <div className="pointer-events-none absolute inset-y-0 left-0 w-12 bg-gradient-to-r from-[#0D0A08] to-transparent z-10" />
-      <div className="pointer-events-none absolute inset-y-0 right-0 w-12 bg-gradient-to-l from-[#0D0A08] to-transparent z-10" />
-
-      <div className="h-full flex items-center">
+    <div className="anim-ticker-wrap relative z-30 h-8 w-full overflow-hidden border-b border-[#E8D6B3]/[0.07] bg-[#110D0A]">
+      <div className="ticker-mask h-full flex items-center">
         <div className="anim-ticker flex items-center">
           {track.map((item, idx) => (
             <Link
@@ -44,7 +41,7 @@ export function LiveFareTicker() {
               href={`/route/${item.route.slug}`}
               className="inline-flex items-center gap-2 px-5 text-[11px] whitespace-nowrap hover:text-[#F6F1E9] transition-colors group"
             >
-              <span className="h-1 w-1 rounded-full bg-[#E6C999]/60" />
+              <span className="h-1 w-1 rounded-full bg-[#E6C999]/55" />
               <span className="inline-flex items-center gap-1 font-semibold text-[#F6F1E9] group-hover:text-[#E6C999]">
                 {item.route.origin}
                 <ArrowRight className="h-2.5 w-2.5 text-[#E6C999]/80" />

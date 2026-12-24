@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { PlaneTakeoff, X } from "lucide-react";
+import { ChevronDown, PlaneTakeoff, X } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
 import { addRouteSchema } from "@/lib/validation/routeSchema";
 import type { StopsBucket } from "@/lib/types";
@@ -185,11 +185,11 @@ export function AddRouteModal() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+            <div className="space-y-1.5">
               <label
                 htmlFor="route-date"
-                className="block text-[11px] font-medium text-[#A89C8E] mb-1.5"
+                className="block text-[11px] font-medium text-[#A89C8E] leading-none"
               >
                 Departure Date
               </label>
@@ -198,34 +198,43 @@ export function AddRouteModal() {
                 type="date"
                 value={departDate}
                 onChange={(e) => setDepartDate(e.target.value)}
-                className="glass-input w-full h-10 rounded-lg px-3 font-mono text-xs"
+                className="glass-input block w-full h-10 rounded-lg px-3 font-mono text-xs leading-normal"
               />
               {errors.departDate && (
-                <p className="mt-1 text-[11px] text-[#F07167]">
+                <p className="text-[11px] text-[#F07167]">
                   {errors.departDate}
                 </p>
               )}
             </div>
 
-            <div>
+            <div className="space-y-1.5">
               <label
                 htmlFor="route-stops"
-                className="block text-[11px] font-medium text-[#A89C8E] mb-1.5"
+                className="block text-[11px] font-medium text-[#A89C8E] leading-none"
               >
                 Stops Filter
               </label>
-              <select
-                id="route-stops"
-                value={stopsBucket}
-                onChange={(e) => setStopsBucket(e.target.value as StopsBucket)}
-                className="glass-input w-full h-10 rounded-lg px-3 text-xs bg-[#120D0A]"
-              >
-                <option value="NONSTOP">Nonstop</option>
-                <option value="ONE_STOP">1-Stop</option>
-                <option value="ANY">Any Stops</option>
-              </select>
+              <div className="relative">
+                <select
+                  id="route-stops"
+                  value={stopsBucket}
+                  onChange={(e) => setStopsBucket(e.target.value as StopsBucket)}
+                  className="glass-input block w-full h-10 appearance-none rounded-lg pl-3 pr-9 text-xs leading-normal bg-[#120D0A]"
+                >
+                  <option value="NONSTOP" className="bg-[#15100C] text-[#F6F1E9]">
+                    Nonstop
+                  </option>
+                  <option value="ONE_STOP" className="bg-[#15100C] text-[#F6F1E9]">
+                    1-Stop
+                  </option>
+                  <option value="ANY" className="bg-[#15100C] text-[#F6F1E9]">
+                    Any Stops
+                  </option>
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#E6C999]/80" />
+              </div>
               {errors.stopsBucket && (
-                <p className="mt-1 text-[11px] text-[#F07167]">
+                <p className="text-[11px] text-[#F07167]">
                   {errors.stopsBucket}
                 </p>
               )}

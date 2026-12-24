@@ -79,16 +79,16 @@
   .glass-panel {
     background-color: var(--surface-1);
     border: 1px solid var(--border-warm);
-    box-shadow: inset 0 1px 0 rgba(243, 225, 191, 0.05);
+    box-shadow: inset 0 1px 0 rgba(246, 233, 207, 0.08);
   }
 
   .glass-bronze {
     background-color: var(--surface-2);
     backdrop-filter: blur(10px);
     -webkit-backdrop-filter: blur(10px);
-    border: 1px solid rgba(232, 214, 179, 0.16);
+    border: 1px solid rgba(232, 214, 179, 0.17);
     box-shadow:
-      inset 0 1px 0 rgba(243, 225, 191, 0.1),
+      inset 0 1px 0 rgba(246, 233, 207, 0.12),
       0 20px 52px rgba(0, 0, 0, 0.56);
   }
 
@@ -116,8 +116,51 @@
 
   .glass-input:focus {
     outline: none;
-    border-color: rgba(230, 201, 153, 0.55);
-    box-shadow: 0 0 0 2px rgba(212, 174, 106, 0.16);
+    border-color: rgba(230, 201, 153, 0.58);
+    box-shadow: 0 0 0 2px rgba(212, 174, 106, 0.2);
+  }
+
+  .glass-input[type="date"] {
+    color-scheme: dark;
+  }
+
+  .glass-input[type="date"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.85;
+    filter: invert(0.84) sepia(0.28) saturate(0.75) hue-rotate(355deg);
+    transition: opacity 150ms ease;
+  }
+
+  .glass-input[type="date"]::-webkit-calendar-picker-indicator:hover {
+    opacity: 1;
+  }
+
+  .ticker-mask {
+    mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      black 48px,
+      black calc(100% - 48px),
+      transparent 100%
+    );
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0%,
+      black 48px,
+      black calc(100% - 48px),
+      transparent 100%
+    );
+  }
+
+  .shimmer-bar {
+    background: linear-gradient(
+      90deg,
+      rgba(34, 27, 21, 0.65) 0%,
+      rgba(230, 201, 153, 0.09) 50%,
+      rgba(34, 27, 21, 0.65) 100%
+    );
+    background-size: 200% 100%;
+    animation: shimmerSlide 1.5s ease-in-out infinite;
   }
 
   .tabular-mono {
@@ -211,6 +254,15 @@
   }
   50% {
     transform: translate3d(14px, -50%, 0);
+  }
+}
+
+@keyframes shimmerSlide {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
   }
 }
 

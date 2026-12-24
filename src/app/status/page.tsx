@@ -93,10 +93,10 @@ export default function SystemStatusPage() {
       </div>
 
       {/* Status Banner */}
-      <div className="glass-panel rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+      <div className="glass-panel rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
         <div className="flex items-center gap-3.5">
           <div
-            className={`relative flex h-10 w-10 items-center justify-center rounded-full ${
+            className={`relative flex h-10 w-10 items-center justify-center rounded-full shrink-0 ${
               isHealthy
                 ? "bg-[#34D399]/12 text-[#34D399]"
                 : "bg-[#E6C999]/12 text-[#E6C999]"
@@ -122,7 +122,7 @@ export default function SystemStatusPage() {
         </div>
 
         <span
-          className={`rounded-full border px-3 py-1 text-xs font-medium ${
+          className={`self-start sm:self-auto rounded-full border px-3 py-1 text-xs font-medium whitespace-nowrap ${
             health?.brevoVerificationReady
               ? "border-[#34D399]/25 bg-[#34D399]/12 text-[#34D399]"
               : "border-[#E8D6B3]/[0.12] bg-[#221B15] text-[#A89C8E]"
@@ -134,9 +134,9 @@ export default function SystemStatusPage() {
         </span>
       </div>
 
-      {/* Slim 4-Metric Strip */}
-      <div className="glass-panel rounded-2xl grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 divide-x divide-[#E8D6B3]/[0.09]">
-        <div className="p-5 space-y-1">
+      {/* Bulletproof 2x2 / 1x4 Hairline Metric Grid (zero broken borders on mobile) */}
+      <div className="rounded-2xl border border-[#E8D6B3]/[0.11] overflow-hidden grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#E8D6B3]/[0.09]">
+        <div className="bg-[#15100C] p-5 space-y-1">
           <div className="text-xs text-[#A89C8E]">Tracked Routes</div>
           <div className="text-2xl font-semibold text-[#F6F1E9]">
             {health?.counts?.trackedRoutes !== undefined ? (
@@ -146,7 +146,7 @@ export default function SystemStatusPage() {
             )}
           </div>
         </div>
-        <div className="p-5 space-y-1">
+        <div className="bg-[#15100C] p-5 space-y-1">
           <div className="text-xs text-[#A89C8E]">Price Snapshots</div>
           <div className="text-2xl font-semibold text-[#F6F1E9]">
             {health?.counts?.priceIntervals !== undefined ? (
@@ -156,7 +156,7 @@ export default function SystemStatusPage() {
             )}
           </div>
         </div>
-        <div className="p-5 space-y-1">
+        <div className="bg-[#15100C] p-5 space-y-1">
           <div className="text-xs text-[#A89C8E]">Active Subscribers</div>
           <div className="text-2xl font-semibold text-[#E6C999]">
             {health?.counts?.activeSubscriptions !== undefined ? (
@@ -166,7 +166,7 @@ export default function SystemStatusPage() {
             )}
           </div>
         </div>
-        <div className="p-5 space-y-1">
+        <div className="bg-[#15100C] p-5 space-y-1">
           <div className="text-xs text-[#A89C8E]">Alerts Sent</div>
           <div className="text-2xl font-semibold text-[#34D399]">
             {health?.counts?.alertsSent !== undefined ? (

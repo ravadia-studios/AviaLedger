@@ -63,13 +63,16 @@ export function PriceStepChart({
       anomalyByIntervalId.set(evt.intervalId, evt);
     }
 
-    const xLabels = filteredSorted.map((iv) =>
-      formatIstDateTime12h(iv.validFrom).replace(" IST", "")
-    );
+    const isNarrow = el.clientWidth < 460;
+    const xLabels = filteredSorted.map((iv) => {
+      const full = formatIstDateTime12h(iv.validFrom).replace(" IST", "");
+      return isNarrow ? full.split(",")[0] : full;
+    });
     const stepValues = filteredSorted.map((iv) => iv.priceInr);
 
     const lastIv = filteredSorted[filteredSorted.length - 1];
-    xLabels.push(formatIstDateTime12h(referenceNowIso).replace(" IST", ""));
+    const nowLabelFull = formatIstDateTime12h(referenceNowIso).replace(" IST", "");
+    xLabels.push(isNarrow ? nowLabelFull.split(",")[0] : nowLabelFull);
     stepValues.push(lastIv.priceInr);
 
     const lowBand = xLabels.map(() => route.slot5LowInr);
@@ -169,12 +172,24 @@ export function PriceStepChart({
     const rawMin = Math.min(...stepValues, route.slot5LowInr);
     const rawMax = Math.max(...stepValues, route.slot5HighInr);
     const spread = Math.max(1000, rawMax - rawMin);
-    const stepSize = spread > 12000 ? 2000 : spread > 5000 ? 1000 : 500;
+    const roughStep = spread / 4.5;
+    const stepSize =
+      roughStep > 6000
+        ? 8000
+        : roughStep > 3500
+          ? 5000
+          : roughStep > 2000
+            ? 2500
+            : roughStep > 1200
+              ? 2000
+              : roughStep > 700
+                ? 1000
+                : 500;
     const yMin = Math.max(
       0,
-      Math.floor((rawMin - spread * 0.12) / stepSize) * stepSize
+      Math.floor((rawMin - spread * 0.1) / stepSize) * stepSize
     );
-    const yMax = Math.ceil((rawMax + spread * 0.12) / stepSize) * stepSize;
+    const yMax = Math.ceil((rawMax + spread * 0.1) / stepSize) * stepSize;
 
     const option: echarts.EChartsOption = {
       animation: true,
@@ -182,16 +197,18 @@ export function PriceStepChart({
       backgroundColor: "transparent",
       grid: {
         top: 28,
-        right: 18,
+        right: isNarrow ? 16 : 26,
         bottom: 34,
-        left: 64,
+        left: isNarrow ? 56 : 64,
       },
       tooltip: {
         trigger: "axis",
         backgroundColor: "rgba(21, 16, 12, 0.96)",
-        borderColor: "rgba(232, 214, 179, 0.18)",
+        borderColor: "rgba(230, 201, 153, 0.28)",
         borderWidth: 1,
-        padding: [10, 12],
+        padding: [10, 14],
+        extraCssText:
+          "border-radius:12px;box-shadow:0 16px 40px rgba(0,0,0,0.65),inset 0 1px 0 rgba(246,233,207,0.12);",
         textStyle: {
           color: "#F6F1E9",
           fontFamily: "Plus Jakarta Sans, system-ui, sans-serif",
@@ -254,6 +271,8 @@ export function PriceStepChart({
           color: "#74685C",
           fontSize: 10,
           hideOverlap: true,
+          alignMinLabel: "left",
+          alignMaxLabel: "right",
           margin: 12,
         },
       },
@@ -261,6 +280,7 @@ export function PriceStepChart({
         type: "value",
         min: yMin,
         max: yMax,
+        splitNumber: 5,
         interval: stepSize,
         splitLine: {
           lineStyle: {

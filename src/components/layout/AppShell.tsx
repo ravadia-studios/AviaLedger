@@ -7,11 +7,10 @@ import { TopNavbar } from "@/components/layout/TopNavbar";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { LiveFareTicker } from "@/components/layout/LiveFareTicker";
 import { CommandPalette } from "@/components/layout/CommandPalette";
-import { ScrollProgressBar } from "@/components/ui/MotionPrimitives";
 import { AddRouteModal } from "@/components/routes/AddRouteModal";
 
 function AppFooter() {
-  const { dataSource } = useRoutes();
+  const { dataSource, isHydrating } = useRoutes();
 
   return (
     <footer className="border-t border-[#E8D6B3]/[0.09] bg-[#0B0806]">
@@ -36,13 +35,19 @@ function AppFooter() {
             <div className="inline-flex items-center gap-2 rounded-full border border-[#E8D6B3]/[0.10] bg-[#17120E] px-2.5 py-1 text-[11px] text-[#A89C8E]">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  dataSource === "neon" ? "bg-[#34D399]" : "bg-[#74685C]"
+                  isHydrating
+                    ? "bg-[#E6C999]/70"
+                    : dataSource === "neon"
+                      ? "bg-[#34D399]"
+                      : "bg-[#74685C]"
                 }`}
               />
               <span>
-                {dataSource === "neon"
-                  ? "Live · INR / IST"
-                  : "Preview · INR / IST"}
+                {isHydrating
+                  ? "Syncing · INR / IST"
+                  : dataSource === "neon"
+                    ? "Live · INR / IST"
+                    : "Offline · INR / IST"}
               </span>
             </div>
           </div>
@@ -122,7 +127,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <RoutesProvider>
       <div className="min-h-screen flex flex-col lounge-canvas text-[#F6F1E9]">
         <TopNavbar onOpenPalette={() => setPaletteOpen(true)} />
-        <ScrollProgressBar />
         <LiveFareTicker />
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-10 pb-20">
           {children}

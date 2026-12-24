@@ -209,9 +209,25 @@ export function RouteAlertSubscribeCard({
         )}
       </div>
 
-      <p className="text-[11px] text-[#74685C] pt-2 border-t border-[#E8D6B3]/[0.08]">
-        One-click unsubscribe in every alert. No spam.
-      </p>
+      <div className="pt-3 border-t border-[#E8D6B3]/[0.08] space-y-2.5">
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-lg border border-[#E8D6B3]/[0.08] bg-[#120D0A] px-2 py-2">
+            <div className="text-[10px] font-semibold text-[#E6C999]">Target</div>
+            <div className="text-[10px] text-[#74685C] mt-0.5">Hits cap</div>
+          </div>
+          <div className="rounded-lg border border-[#E8D6B3]/[0.08] bg-[#120D0A] px-2 py-2">
+            <div className="text-[10px] font-semibold text-[#34D399]">-10%+</div>
+            <div className="text-[10px] text-[#74685C] mt-0.5">Big drop</div>
+          </div>
+          <div className="rounded-lg border border-[#E8D6B3]/[0.08] bg-[#120D0A] px-2 py-2">
+            <div className="text-[10px] font-semibold text-[#F6F1E9]">All-Time</div>
+            <div className="text-[10px] text-[#74685C] mt-0.5">New low</div>
+          </div>
+        </div>
+        <p className="text-[11px] text-[#74685C] text-center">
+          Double opt-in verified · One-click unsubscribe
+        </p>
+      </div>
     </section>
   );
 }

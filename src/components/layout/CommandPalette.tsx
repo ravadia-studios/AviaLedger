@@ -54,7 +54,7 @@ export function CommandPalette({
         id: "action-track",
         group: "Actions",
         title: "Track a New Flight",
-        subtitle: "Monitor a route and get email price-drop alerts",
+        subtitle: "Monitor a route for INR drops",
         icon: <Plus className="h-4 w-4 text-[#E6C999]" />,
         onSelect: () => {
           onClose();
@@ -191,7 +191,7 @@ export function CommandPalette({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search routes, cities, pages, or track a flight..."
+            placeholder="Search routes, cities, or actions..."
             className="flex-1 bg-transparent text-sm text-[#F6F1E9] placeholder:text-[#74685C] focus:outline-none"
           />
           <button

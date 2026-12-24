@@ -350,7 +350,7 @@ export function ScrollProgressBar() {
   return (
     <div
       aria-hidden="true"
-      className="fixed top-16 left-0 right-0 z-40 h-[1.5px] pointer-events-none bg-transparent"
+      className="absolute bottom-0 left-0 right-0 z-40 h-[1.5px] pointer-events-none bg-transparent"
     >
       <div
         ref={barRef}

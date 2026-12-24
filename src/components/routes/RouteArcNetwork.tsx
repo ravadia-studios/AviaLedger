@@ -15,16 +15,16 @@ const HUB_COORDS: Record<string, { x: number; y: number; labelOffset?: [number, 
   AUH: { x: 108, y: 150, labelOffset: [-26, 4] },
   DOH: { x: 86, y: 132, labelOffset: [-26, -8] },
   DEL: { x: 282, y: 92, labelOffset: [0, -12] },
-  IXR: { x: 356, y: 138, labelOffset: [16, -8] },
-  CCU: { x: 392, y: 148, labelOffset: [18, 4] },
-  BOM: { x: 242, y: 184, labelOffset: [-24, 6] },
+  IXR: { x: 356, y: 168, labelOffset: [20, 12] },
+  CCU: { x: 398, y: 152, labelOffset: [20, 4] },
+  BOM: { x: 242, y: 184, labelOffset: [-26, 6] },
   PNQ: { x: 262, y: 196, labelOffset: [18, 12] },
   HYD: { x: 304, y: 204, labelOffset: [18, 2] },
   GOI: { x: 256, y: 222, labelOffset: [-24, 12] },
-  BLR: { x: 298, y: 244, labelOffset: [18, 10] },
-  MAA: { x: 334, y: 246, labelOffset: [22, 6] },
+  BLR: { x: 298, y: 248, labelOffset: [20, 10] },
+  MAA: { x: 336, y: 248, labelOffset: [22, 6] },
   COK: { x: 278, y: 278, labelOffset: [-22, 14] },
-  SIN: { x: 526, y: 266, labelOffset: [0, -12] },
+  SIN: { x: 526, y: 262, labelOffset: [0, -12] },
   BKK: { x: 478, y: 194, labelOffset: [18, -6] },
   KUL: { x: 500, y: 242, labelOffset: [20, 4] },
   LHR: { x: 54, y: 66, labelOffset: [0, -12] },
@@ -33,13 +33,24 @@ const HUB_COORDS: Record<string, { x: number; y: number; labelOffset?: [number, 
 function arcPath(
   a: { x: number; y: number },
   b: { x: number; y: number },
-  idx: number
+  idx: number,
+  origin?: string,
+  destination?: string
 ): string {
   const mx = (a.x + b.x) / 2;
   const my = (a.y + b.y) / 2;
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const dist = Math.hypot(dx, dy);
+  // Route long east-bound DEL<->SIN arcs cleanly above IXR/CCU hubs
+  const isLongEast =
+    (origin === "DEL" && destination === "SIN") ||
+    (origin === "SIN" && destination === "DEL");
+  if (isLongEast) {
+    const cx = mx + 22;
+    const cy = Math.min(a.y, b.y) - 62;
+    return `M ${a.x} ${a.y} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${b.x} ${b.y}`;
+  }
   const curveLift = Math.min(82, Math.max(26, dist * 0.28)) * (idx % 2 === 0 ? -1 : -0.75);
   const cx = mx - (dy / Math.max(1, dist)) * curveLift * 0.35;
   const cy = my + curveLift;
@@ -61,7 +72,7 @@ export function RouteArcNetwork() {
           route,
           a,
           b,
-          d: arcPath(a, b, idx),
+          d: arcPath(a, b, idx, route.origin, route.destination),
           pathId: `arc-path-${route.routeId}`,
           dur: `${(5.5 + (idx % 4) * 1.1).toFixed(1)}s`,
         };

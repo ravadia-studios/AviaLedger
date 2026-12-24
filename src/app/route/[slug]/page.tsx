@@ -282,25 +282,29 @@ export default function RouteDetailPage() {
         </div>
       </header>
 
-      {/* Clean 4-Column Stat Strip */}
-      <section className="anim-rise anim-delay-1 glass-panel rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E8D6B3]/[0.09]">
-        <div className="p-5 space-y-1.5">
+      {/* Bulletproof 2x2 / 1x4 Hairline Stat Strip */}
+      <section className="anim-rise anim-delay-1 rounded-2xl border border-[#E8D6B3]/[0.11] overflow-hidden grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#E8D6B3]/[0.09]">
+        <div className="bg-[#15100C] p-4 sm:p-5 space-y-1.5">
           <div className="text-xs text-[#A89C8E]">Current Fare</div>
-          <div className="text-2xl font-semibold text-[#F6F1E9]">
+          <div className="text-xl sm:text-2xl font-semibold text-[#F6F1E9]">
             <AnimatedCurrency value={metrics.currentPriceInr} />
           </div>
-          <div className="text-[11px] text-[#74685C]">
-            {best?.airlineName ?? "—"}
-            {best?.flightNumbers ? ` ${best.flightNumbers}` : ""}
-            {route.lastCheckedAt
-              ? ` · Updated ${formatIstDateTime12h(route.lastCheckedAt)}`
-              : ""}
+          <div className="text-[11px] text-[#74685C] leading-snug">
+            <div>
+              {best?.airlineName ?? "—"}
+              {best?.flightNumbers ? ` ${best.flightNumbers}` : ""}
+            </div>
+            {route.lastCheckedAt && (
+              <div className="tabular-nums whitespace-nowrap">
+                {formatIstDateTime12h(route.lastCheckedAt)}
+              </div>
+            )}
           </div>
         </div>
 
-        <div className="p-5 space-y-1.5">
+        <div className="bg-[#15100C] p-4 sm:p-5 space-y-1.5">
           <div className="text-xs text-[#A89C8E]">Typical Range</div>
-          <div className="text-xl font-semibold tabular-nums text-[#F6F1E9]">
+          <div className="text-lg sm:text-xl font-semibold tabular-nums text-[#F6F1E9] leading-snug">
             {formatCompactInr(route.slot5LowInr)} –{" "}
             {formatCompactInr(route.slot5HighInr)}
           </div>
@@ -309,12 +313,12 @@ export default function RouteDetailPage() {
           </div>
         </div>
 
-        <div className="p-5 space-y-1.5">
+        <div className="bg-[#15100C] p-4 sm:p-5 space-y-1.5">
           <div className="text-xs text-[#A89C8E]">All-Time Low</div>
-          <div className="text-2xl font-semibold text-[#34D399]">
+          <div className="text-xl sm:text-2xl font-semibold text-[#34D399]">
             {lowPrice !== null ? <AnimatedCurrency value={lowPrice} /> : "—"}
           </div>
-          <div className="text-[11px] text-[#74685C] tabular-nums">
+          <div className="text-[11px] text-[#74685C] tabular-nums leading-snug">
             {lowAt ? formatIstDateTime12h(lowAt).split(",")[0] : "—"}
             {highPrice !== null
               ? ` · High ${formatCompactInr(highPrice)}`
@@ -322,10 +326,10 @@ export default function RouteDetailPage() {
           </div>
         </div>
 
-        <div className="p-5 space-y-1.5">
+        <div className="bg-[#15100C] p-4 sm:p-5 space-y-1.5">
           <div className="text-xs text-[#A89C8E]">Price Verdict</div>
           <div
-            className={`font-editorial text-2xl font-semibold ${verdictColorClass}`}
+            className={`font-editorial text-xl sm:text-2xl font-semibold ${verdictColorClass}`}
           >
             {verdict.label}
           </div>
@@ -385,7 +389,7 @@ export default function RouteDetailPage() {
           </span>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse min-w-[600px]">
             <thead>
               <tr className="border-b border-[#E8D6B3]/[0.08] bg-[#19130E]/60 text-[11px] font-medium text-[#A89C8E]">
@@ -457,6 +461,57 @@ export default function RouteDetailPage() {
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Mobile History Cards */}
+        <div className="md:hidden divide-y divide-[#E8D6B3]/[0.07]">
+          {visibleRows.length === 0 ? (
+            <p className="py-10 px-5 text-center text-xs text-[#A89C8E]">
+              No fare changes recorded yet.
+            </p>
+          ) : (
+            visibleRows.map(({ iv, flightCount, isCurrent, deltaInr }) => (
+              <div key={iv.intervalId} className="p-4 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-[11px] tabular-nums text-[#F6F1E9] whitespace-nowrap">
+                      {formatIstDateTime12h(iv.validFrom).replace(" IST", "")}
+                    </span>
+                    {isCurrent && (
+                      <span className="rounded-full bg-[#34D399]/12 border border-[#34D399]/25 px-2 py-0.5 text-[10px] font-medium text-[#34D399]">
+                        Current
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {deltaInr !== null && deltaInr !== 0 && (
+                      <span
+                        className={`text-[10px] font-medium tabular-nums ${
+                          deltaInr < 0 ? "text-[#34D399]" : "text-[#F07167]"
+                        }`}
+                      >
+                        {deltaInr < 0 ? "-" : "+"}
+                        {formatCompactInr(Math.abs(deltaInr))}
+                      </span>
+                    )}
+                    <span className="text-sm font-semibold tabular-nums text-[#F6F1E9]">
+                      {formatCompactInr(iv.priceInr)}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-[#A89C8E]">
+                  <span className="truncate">
+                    {iv.airlineName}
+                    {iv.flightNumbers && !iv.flightNumbers.endsWith("-FLT")
+                      ? ` ${iv.flightNumbers}`
+                      : ""}
+                    {flightCount > 1 ? ` · +${flightCount - 1} more` : ""}
+                  </span>
+                  <span className="shrink-0">{formatStopsCount(iv.stops)}</span>
+                </div>
+              </div>
+            ))
+          )}
         </div>
 
         {historyRows.length > 10 && (

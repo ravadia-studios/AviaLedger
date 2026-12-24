@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { BrandLogo } from "@/components/ui/BrandLogo";
+import { ScrollProgressBar } from "@/components/ui/MotionPrimitives";
 import { useRoutes } from "@/components/providers/RoutesProvider";
 
 const NAV_ITEMS = [
@@ -116,6 +117,8 @@ export function TopNavbar({ onOpenPalette }: { onOpenPalette: () => void }) {
           </button>
         </nav>
       </div>
+      {/* Pinned cleanly to the bottom edge of the full sticky header on desktop & mobile */}
+      <ScrollProgressBar />
     </header>
   );
 }

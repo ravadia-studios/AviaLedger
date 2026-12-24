@@ -362,6 +362,7 @@ export default function HomePage() {
     routes,
     intervalsByRouteId,
     metricsByRouteId,
+    isHydrating,
     searchQuery,
     setSearchQuery,
     openAddModal,
@@ -625,9 +626,13 @@ export default function HomePage() {
                       <div className="flex flex-wrap items-end justify-between gap-3">
                         <div className="space-y-1">
                           <div className="text-4xl font-semibold tracking-tight text-[#F6F1E9]">
-                            <AnimatedCurrency
-                              value={featuredMetrics.currentPriceInr}
-                            />
+                            {isHydrating ? (
+                              <span className="shimmer-bar inline-block h-10 w-36 rounded-lg align-middle" />
+                            ) : (
+                              <AnimatedCurrency
+                                value={featuredMetrics.currentPriceInr}
+                              />
+                            )}
                           </div>
                           <div className="text-xs text-[#A89C8E] tabular-nums">
                             Typical: {formatCompactInr(featuredRoute.slot5LowInr)}{" "}
@@ -691,32 +696,45 @@ export default function HomePage() {
                       : "border-[#E8D6B3]/10 hover:border-[#E8D6B3]/28"
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-sm font-semibold text-[#F6F1E9]">
-                        <span>{route.origin}</span>
-                        <ArrowRight className="h-3 w-3 text-[#E6C999]" />
-                        <span>{route.destination}</span>
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-sm font-semibold text-[#F6F1E9]">
+                          <span>{route.origin}</span>
+                          <ArrowRight className="h-3 w-3 text-[#E6C999]" />
+                          <span>{route.destination}</span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[#A89C8E] leading-snug">
+                          {getAirportCityName(route.origin)} to{" "}
+                          {getAirportCityName(route.destination)}
+                        </div>
                       </div>
-                      <div className="mt-0.5 text-[11px] text-[#A89C8E] truncate">
-                        {getAirportCityName(route.origin)} to{" "}
-                        {getAirportCityName(route.destination)}
+
+                      <div className="text-right shrink-0">
+                        {isHydrating ? (
+                          <span className="shimmer-bar inline-block h-5 w-16 rounded" />
+                        ) : (
+                          <>
+                            <div className="text-sm font-semibold tabular-nums text-[#F6F1E9]">
+                              {formatCompactInr(m.currentPriceInr)}
+                            </div>
+                            <div className="mt-0.5 flex items-center justify-end gap-1 text-[10px]">
+                              <TrendChip pct={m.pctVsTypical} />
+                            </div>
+                          </>
+                        )}
                       </div>
                     </div>
 
-                    <MicroSparkline
-                      intervals={ivs}
-                      sparklinePoints={route.sparklinePoints}
-                      color={sparkColor}
-                    />
-
-                    <div className="text-right shrink-0">
-                      <div className="text-sm font-semibold tabular-nums text-[#F6F1E9]">
-                        {formatCompactInr(m.currentPriceInr)}
-                      </div>
-                      <div className="mt-0.5 flex items-center justify-end gap-1 text-[10px]">
-                        <TrendChip pct={m.pctVsTypical} />
-                      </div>
+                    <div className="flex items-center justify-between pt-2 border-t border-[#E8D6B3]/[0.07]">
+                      <span className="text-[10px] text-[#74685C] tabular-nums">
+                        {formatDisplayDate(route.departDate)}
+                      </span>
+                      <MicroSparkline
+                        intervals={ivs}
+                        sparklinePoints={route.sparklinePoints}
+                        color={sparkColor}
+                      />
                     </div>
                   </div>
                 </SpotlightCard>
@@ -746,16 +764,22 @@ export default function HomePage() {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {/* Card 1: Continuous Fare Monitoring */}
-            <SpotlightCard className="glass-panel rounded-2xl p-6 space-y-4">
-              <div className="relative h-12 w-12 rounded-full border border-[#E8D6B3]/20 bg-[#1B1510] flex items-center justify-center overflow-hidden">
-                <div
-                  className="anim-radar-sweep absolute inset-0"
-                  style={{
-                    background:
-                      "conic-gradient(from 0deg, transparent 0deg, rgba(230,201,153,0.32) 70deg, transparent 72deg)",
-                  }}
-                />
-                <span className="relative h-2.5 w-2.5 rounded-full bg-[#E6C999]" />
+            <SpotlightCard className="glass-panel rounded-2xl p-6 flex flex-col justify-between gap-5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="relative h-11 w-11 rounded-full border border-[#E8D6B3]/20 bg-[#1B1510] flex items-center justify-center overflow-hidden shrink-0">
+                  <div
+                    className="anim-radar-sweep absolute inset-0"
+                    style={{
+                      background:
+                        "conic-gradient(from 0deg, transparent 0deg, rgba(230,201,153,0.32) 70deg, transparent 72deg)",
+                    }}
+                  />
+                  <span className="relative h-2.5 w-2.5 rounded-full bg-[#E6C999]" />
+                </div>
+                <div className="flex items-center gap-1.5 rounded-full border border-[#E8D6B3]/[0.10] bg-[#120D0A] px-2.5 py-1 text-[10px] text-[#A89C8E]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" />
+                  <span className="tabular-nums">Every ~2–4h</span>
+                </div>
               </div>
               <div className="space-y-1.5">
                 <h3 className="font-editorial text-xl font-semibold text-[#F6F1E9]">
@@ -776,8 +800,8 @@ export default function HomePage() {
             </SpotlightCard>
 
             {/* Card 2: Typical-Range Intelligence */}
-            <SpotlightCard className="glass-panel rounded-2xl p-6 space-y-4">
-              <div className="h-12 flex flex-col justify-center gap-2">
+            <SpotlightCard className="glass-panel rounded-2xl p-6 flex flex-col justify-between gap-5">
+              <div className="h-11 flex flex-col justify-center gap-2">
                 <div className="relative h-1.5 w-full rounded-full bg-[#2B221A]">
                   <div className="h-full w-full rounded-full bg-gradient-to-r from-[#34D399]/70 via-[#E6C999]/70 to-[#F07167]/70" />
                   <span className="anim-range-slide absolute top-1/2 -translate-y-1/2 -translate-x-1/2 h-3.5 w-3.5 rounded-full bg-[#F6F1E9] shadow-[0_0_10px_rgba(230,201,153,0.75)] ring-2 ring-[#15100C]" />
@@ -800,10 +824,18 @@ export default function HomePage() {
             </SpotlightCard>
 
             {/* Card 3: Verified Instant Alerts */}
-            <SpotlightCard className="glass-panel rounded-2xl p-6 space-y-4">
-              <div className="relative h-12 w-12 rounded-full border border-[#34D399]/25 bg-[#34D399]/10 flex items-center justify-center">
-                <span className="anim-radar-ping absolute inset-1 rounded-full border border-[#34D399]/40" />
-                <Bell className="relative h-5 w-5 text-[#34D399]" />
+            <SpotlightCard className="glass-panel rounded-2xl p-6 flex flex-col justify-between gap-5">
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="relative h-11 w-11 rounded-full border border-[#34D399]/25 bg-[#34D399]/10 flex items-center justify-center shrink-0">
+                  <span className="anim-radar-ping absolute inset-1 rounded-full border border-[#34D399]/40" />
+                  <Bell className="relative h-4 w-4 text-[#34D399]" />
+                </div>
+                <div className="rounded-lg border border-[#E8D6B3]/[0.12] bg-[#120D0A] px-2.5 py-1.5 text-[10px] leading-tight text-right">
+                  <div className="font-semibold text-[#F6F1E9] tabular-nums">
+                    DEL → BOM · ₹4,490
+                  </div>
+                  <div className="text-[#34D399]">Target alert sent</div>
+                </div>
               </div>
               <div className="space-y-1.5">
                 <h3 className="font-editorial text-xl font-semibold text-[#F6F1E9]">
@@ -989,11 +1021,15 @@ export default function HomePage() {
                         </td>
 
                         <td className="py-4 pl-3 pr-5 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-3">
-                            {subs > 0 && (
-                              <span className="inline-flex items-center gap-1 text-[11px] tabular-nums text-[#A89C8E]">
-                                <Bell className="h-3.5 w-3.5 text-[#E6C999]" />
+                          <div className="inline-flex items-center gap-2.5">
+                            {subs > 0 ? (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-[#E6C999]/25 bg-[#E6C999]/10 px-2 py-0.5 text-[11px] tabular-nums text-[#E6C999]">
+                                <Bell className="h-3 w-3" />
                                 {subs}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-[#74685C] group-hover:text-[#E6C999] transition-colors">
+                                Set alert
                               </span>
                             )}
                             <ArrowRight className="h-4 w-4 text-[#74685C] group-hover:text-[#E6C999] group-hover:translate-x-0.5 transition-all" />
