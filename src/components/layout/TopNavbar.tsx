@@ -231,16 +231,16 @@ export function TopNavbar({ onOpenPalette }: { onOpenPalette: () => void }) {
         {/* Mobile Pill Nav + Compact Region/Search Controls */}
         <nav
           aria-label="Mobile navigation"
-          className="flex md:hidden items-center justify-between gap-2 pb-3"
+          className="flex md:hidden items-center justify-between gap-1.5 pb-3"
         >
-          <div className="inline-flex items-center gap-0.5 rounded-full bg-[#19130E]/90 border border-[#E8D6B3]/[0.10] p-1 overflow-x-auto min-w-0">
+          <div className="inline-flex items-center gap-0.5 rounded-full bg-[#19130E]/90 border border-[#E8D6B3]/[0.10] p-1 min-w-0">
             {NAV_ITEMS.map(({ href, label, match }) => {
               const active = match(pathname);
               return (
                 <Link
                   key={href}
                   href={href}
-                  className={`rounded-full px-3 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
                     active
                       ? "bg-[#2B221A] text-[#F6F1E9] border border-[#E8D6B3]/[0.14]"
                       : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
@@ -252,14 +252,14 @@ export function TopNavbar({ onOpenPalette }: { onOpenPalette: () => void }) {
             })}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               ref={mobileTriggerRef}
               type="button"
               aria-haspopup="dialog"
               aria-expanded={regionOpen}
               onClick={() => setRegionOpen((prev) => !prev)}
-              className="inline-flex items-center gap-1 rounded-full bg-[#17120E] border border-[#E8D6B3]/[0.14] px-2.5 py-1 text-[10px] font-medium text-[#E6C999] whitespace-nowrap"
+              className="inline-flex items-center gap-1 rounded-full bg-[#17120E] border border-[#E8D6B3]/[0.14] px-2 py-1 text-[10px] font-medium text-[#E6C999] whitespace-nowrap"
             >
               <span className={`h-1.5 w-1.5 rounded-full ${liveDotClass}`} />
               <span className="tabular-nums">{currency}</span>
