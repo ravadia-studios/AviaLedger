@@ -2,6 +2,12 @@ import type { Metadata } from "next";
 import { Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
 import "@/app/globals.css";
 import { AppShell } from "@/components/layout/AppShell";
+import {
+  PUBLISHER_NAME,
+  SITE_DESCRIPTION,
+  SITE_NAME,
+  SITE_URL,
+} from "@/lib/site";
 
 const playfairDisplay = Playfair_Display({
   subsets: ["latin"],
@@ -17,31 +23,103 @@ const plusJakartaSans = Plus_Jakarta_Sans({
   display: "swap",
 });
 
-const APP_URL =
-  process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://avialedger.vercel.app";
+const googleVerification =
+  process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION?.trim();
 
 export const metadata: Metadata = {
-  metadataBase: new URL(APP_URL),
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: "AviaLedger — First Class Fare Intelligence",
-    template: "%s · AviaLedger",
+    default: "AviaLedger — Flight Fare Tracker, Price History & Drop Alerts",
+    template: "%s | AviaLedger",
   },
-  description:
-    "Automated INR flight fare monitoring and instant email price-drop alerts by Ravadia Studios.",
+  description: SITE_DESCRIPTION,
+  keywords: [
+    "flight fare tracker",
+    "flight price history",
+    "airfare drop alerts",
+    "cheap flights tracker",
+    "flight price chart",
+    "multi-currency flight tracker",
+    "AviaLedger",
+  ],
+  authors: [{ name: PUBLISHER_NAME }],
+  creator: PUBLISHER_NAME,
+  publisher: PUBLISHER_NAME,
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
+  },
+  verification: googleVerification ? { google: googleVerification } : undefined,
   openGraph: {
-    title: "AviaLedger — First Class Fare Intelligence",
-    description:
-      "Automated INR flight fare monitoring and instant email price-drop alerts by Ravadia Studios.",
-    url: APP_URL,
-    siteName: "AviaLedger",
+    title: "AviaLedger — Flight Fare Tracker, Price History & Drop Alerts",
+    description: SITE_DESCRIPTION,
+    url: SITE_URL,
+    siteName: SITE_NAME,
     type: "website",
+    images: [
+      {
+        url: "/opengraph-image",
+        width: 1200,
+        height: 630,
+        alt: "AviaLedger — Live Flight Fare History & Price Drop Alerts",
+      },
+    ],
   },
   twitter: {
-    card: "summary",
-    title: "AviaLedger — First Class Fare Intelligence",
-    description:
-      "Automated INR flight fare monitoring and instant email price-drop alerts by Ravadia Studios.",
+    card: "summary_large_image",
+    title: "AviaLedger — Flight Fare Tracker, Price History & Drop Alerts",
+    description: SITE_DESCRIPTION,
+    images: ["/twitter-image"],
   },
+};
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${SITE_URL}/#organization`,
+      name: PUBLISHER_NAME,
+      url: SITE_URL,
+      logo: {
+        "@type": "ImageObject",
+        url: `${SITE_URL}/images/avialedger-logo.png`,
+      },
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#website`,
+      name: SITE_NAME,
+      url: SITE_URL,
+      description: SITE_DESCRIPTION,
+      publisher: {
+        "@id": `${SITE_URL}/#organization`,
+      },
+    },
+    {
+      "@type": "WebApplication",
+      "@id": `${SITE_URL}/#webapp`,
+      name: SITE_NAME,
+      url: SITE_URL,
+      description: SITE_DESCRIPTION,
+      applicationCategory: "TravelApplication",
+      operatingSystem: "Web",
+      offers: {
+        "@type": "Offer",
+        price: "0",
+        priceCurrency: "USD",
+      },
+      publisher: {
+        "@id": `${SITE_URL}/#organization`,
+      },
+    },
+  ],
 };
 
 export default function RootLayout({
@@ -55,6 +133,10 @@ export default function RootLayout({
       className={`dark scroll-smooth ${playfairDisplay.variable} ${plusJakartaSans.variable}`}
     >
       <body className="font-sans antialiased bg-[#0D0A08] text-[#F6F1E9] selection:bg-[#D4AE6A]/30 selection:text-[#F6F1E9]">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
         <AppShell>{children}</AppShell>
       </body>
     </html>

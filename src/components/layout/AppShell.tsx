@@ -93,7 +93,7 @@ function AppFooter() {
           </div>
 
           <div className="space-y-2.5">
-            <div className="text-xs font-semibold text-[#E6C999]">Data</div>
+            <div className="text-xs font-semibold text-[#E6C999]">Data &amp; Legal</div>
             <ul className="space-y-2 text-xs text-[#A89C8E]">
               <li>
                 {isConvertedCurrency
@@ -101,8 +101,30 @@ function AppFooter() {
                   : "Fares in INR"}
                 {" · "}Times in {timezoneShort}
               </li>
-              <li>Automated fare checks</li>
-              <li>One-click unsubscribe alerts</li>
+              <li>
+                <Link
+                  href="/privacy"
+                  className="hover:text-[#F6F1E9] transition-colors"
+                >
+                  Privacy Policy
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/terms"
+                  className="hover:text-[#F6F1E9] transition-colors"
+                >
+                  Terms of Service
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/disclaimer"
+                  className="hover:text-[#F6F1E9] transition-colors"
+                >
+                  Fare Data Disclaimer
+                </Link>
+              </li>
             </ul>
           </div>
         </div>

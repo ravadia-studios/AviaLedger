@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { Bell, CheckCircle2, Loader2 } from "lucide-react";
 import { usePersonalization } from "@/components/providers/PersonalizationProvider";
 
@@ -231,6 +232,18 @@ export function RouteAlertSubscribeCard({
               "Notify Me"
             )}
           </button>
+
+          <p className="text-[10px] leading-relaxed text-[#74685C] text-center">
+            We use your email solely to confirm and send fare-drop alerts for
+            this route. Unsubscribe in 1 click anytime ·{" "}
+            <Link href="/privacy" className="text-[#A89C8E] hover:text-[#E6C999] underline underline-offset-2">
+              Privacy Policy
+            </Link>{" "}
+            ·{" "}
+            <Link href="/terms" className="text-[#A89C8E] hover:text-[#E6C999] underline underline-offset-2">
+              Terms
+            </Link>
+          </p>
         </form>
 
         {error && (
