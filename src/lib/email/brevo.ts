@@ -57,7 +57,7 @@ export async function sendVerificationEmail(
     rules.length > 0 ? rules.join(" · ") : "10%+ drop & new low alerts";
 
   const appBase = (
-    process.env.NEXT_PUBLIC_APP_URL || "https://avialedger-zeta.vercel.app"
+    process.env.NEXT_PUBLIC_APP_URL || "https://avialedger.vercel.app"
   ).replace(/\/+$/, "");
   const logoUrl = `${appBase}/images/avialedger-logo.png`;
 

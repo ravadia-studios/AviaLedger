@@ -298,7 +298,7 @@ export async function POST(request: NextRequest) {
 
     // 10. Build verification URL and send Brevo email
     const appBase = (
-      process.env.NEXT_PUBLIC_APP_URL || "https://avialedger-zeta.vercel.app"
+      process.env.NEXT_PUBLIC_APP_URL || "https://avialedger.vercel.app"
     ).replace(/\/+$/, "");
     const verifyUrl = `${appBase}/api/subscriptions/verify?token=${encodeURIComponent(verificationToken)}`;
 

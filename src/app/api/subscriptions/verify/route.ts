@@ -50,7 +50,7 @@ function toDateOnly(value: unknown): string {
 
 export async function GET(request: NextRequest) {
   const token = (request.nextUrl.searchParams.get("token") ?? "").trim();
-  const baseAppUrl = "https://avialedger-zeta.vercel.app";
+  const baseAppUrl = "https://avialedger.vercel.app";
 
   if (!token || token.length < 20) {
     return htmlResponse(

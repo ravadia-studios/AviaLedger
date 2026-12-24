@@ -18,7 +18,7 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 const APP_URL =
-  process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://avialedger-zeta.vercel.app";
+  process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://avialedger.vercel.app";
 
 export const metadata: Metadata = {
   metadataBase: new URL(APP_URL),

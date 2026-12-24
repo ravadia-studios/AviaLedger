@@ -20,7 +20,7 @@ function renderHtml(title: string, heading: string, message: string): string {
     </div>
     <h1 style="margin:0 0 10px 0;font-size:21px;line-height:1.3;color:#F6F1E9;">${heading}</h1>
     <p style="margin:0 0 22px 0;font-size:13px;line-height:1.5;color:#A89C8E;">${message}</p>
-    <a href="https://avialedger-zeta.vercel.app" style="display:inline-block;background:linear-gradient(135deg,#F3E1BF 0%,#D4AE6A 100%);color:#140F0A;text-decoration:none;font-weight:600;font-size:13px;padding:10px 20px;border-radius:9999px;">Back to AviaLedger</a>
+    <a href="https://avialedger.vercel.app" style="display:inline-block;background:linear-gradient(135deg,#F3E1BF 0%,#D4AE6A 100%);color:#140F0A;text-decoration:none;font-weight:600;font-size:13px;padding:10px 20px;border-radius:9999px;">Back to AviaLedger</a>
   </main>
 </body>
 </html>`;

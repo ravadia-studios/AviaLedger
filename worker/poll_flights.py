@@ -2059,9 +2059,9 @@ def build_alert_email(
     unsubscribe_url: str | None = None,
 ) -> tuple[str, str, str]:
     """Build First Class Lounge HTML and plain-text fare alert email."""
-    logo_url = "https://avialedger-zeta.vercel.app/images/avialedger-logo.png"
+    logo_url = "https://avialedger.vercel.app/images/avialedger-logo.png"
     slug = f"{origin.lower()}-{destination.lower()}-{depart_str}"
-    route_url = f"https://avialedger-zeta.vercel.app/route/{slug}"
+    route_url = f"https://avialedger.vercel.app/route/{slug}"
     stops_label = "Nonstop" if cheapest.stops == 0 else f"{cheapest.stops} stop(s)"
     label_map = {
         "target_hit": "Target Fare Hit",
@@ -2304,7 +2304,7 @@ def maybe_dispatch_route_alert(
             continue
 
         unsub_url = (
-            f"https://avialedger-zeta.vercel.app/api/subscriptions/unsubscribe?token={urllib.parse.quote(sub_token, safe='')}"
+            f"https://avialedger.vercel.app/api/subscriptions/unsubscribe?token={urllib.parse.quote(sub_token, safe='')}"
             if sub_token
             else None
         )
@@ -2484,7 +2484,7 @@ def maybe_send_setup_test_alert(
         )
         active_rows = list(cur.fetchall())
 
-    logo_url = "https://avialedger-zeta.vercel.app/images/avialedger-logo.png"
+    logo_url = "https://avialedger.vercel.app/images/avialedger-logo.png"
     safe_logo_url = html.escape(logo_url, quote=True)
     ist_str = _format_ist_now()
     safe_ist = html.escape(ist_str, quote=True)
@@ -2511,7 +2511,7 @@ def maybe_send_setup_test_alert(
         )
 
     subject = "AviaLedger Brevo Alerts Connected"
-    text_content = "\n".join(text_lines) + "\n\nhttps://avialedger-zeta.vercel.app\n"
+    text_content = "\n".join(text_lines) + "\n\nhttps://avialedger.vercel.app\n"
     html_content = f"""
     <div style="background:#0D0A08;color:#F6F1E9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:28px;border-radius:16px;border:1px solid rgba(232,214,179,0.16);max-width:520px;">
       <div style="display:inline-flex;align-items:center;gap:8px;margin-bottom:14px;">
@@ -2524,7 +2524,7 @@ def maybe_send_setup_test_alert(
       <ul style="padding-left:18px;margin:0 0 18px 0;font-size:13px;background:#15100C;border:1px solid rgba(232,214,179,0.12);border-radius:12px;padding-top:12px;padding-bottom:12px;padding-right:16px;">
         {''.join(html_items) or '<li style="color:#A89C8E;">No active routes yet.</li>'}
       </ul>
-      <a href="https://avialedger-zeta.vercel.app" style="display:inline-block;background:linear-gradient(135deg,#F3E1BF 0%,#D4AE6A 100%);color:#140F0A;text-decoration:none;font-weight:600;font-size:13px;padding:11px 22px;border-radius:9999px;">Open AviaLedger Dashboard</a>
+      <a href="https://avialedger.vercel.app" style="display:inline-block;background:linear-gradient(135deg,#F3E1BF 0%,#D4AE6A 100%);color:#140F0A;text-decoration:none;font-weight:600;font-size:13px;padding:11px 22px;border-radius:9999px;">Open AviaLedger Dashboard</a>
     </div>
     """.strip()
 
