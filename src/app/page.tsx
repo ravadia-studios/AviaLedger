@@ -379,22 +379,35 @@ export default function HomePage() {
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [lookupResult, setLookupResult] = useState<LookupResponse | null>(null);
 
+  const healthAbortRef = React.useRef<AbortController | null>(null);
+
   const loadHealth = useCallback(async () => {
+    healthAbortRef.current?.abort();
+    const controller = new AbortController();
+    healthAbortRef.current = controller;
     setHealthLoading(true);
     try {
-      const res = await fetch("/api/health?detail=1", { cache: "no-store" });
+      const res = await fetch("/api/health?detail=1", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       if (!res.ok) return;
       const json = (await res.json()) as HealthSummaryResponse;
-      if (json.ok) setHealth(json);
+      if (!controller.signal.aborted && json.ok) setHealth(json);
     } catch {
-      // keep last snapshot
+      // keep last snapshot or ignore abort
     } finally {
-      setHealthLoading(false);
+      if (healthAbortRef.current === controller) {
+        setHealthLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     void loadHealth();
+    return () => {
+      healthAbortRef.current?.abort();
+    };
   }, [loadHealth]);
 
   const featuredRoute = useMemo(() => {

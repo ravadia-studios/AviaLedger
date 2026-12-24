@@ -63,8 +63,6 @@ export async function GET() {
         pal.channel,
         pal.recipient_email,
         pal.status,
-        pal.provider_message_id,
-        pal.error_msg,
         pal.sent_at,
         tr.origin,
         tr.destination,
@@ -101,10 +99,6 @@ export async function GET() {
         channel: String(row.channel ?? "brevo_email"),
         recipientEmail: maskEmail(row.recipient_email),
         status: String(row.status ?? ""),
-        providerMessageId: row.provider_message_id
-          ? String(row.provider_message_id)
-          : null,
-        errorMsg: row.error_msg ? String(row.error_msg) : null,
         sentAt: toIsoString(row.sent_at),
       };
     });

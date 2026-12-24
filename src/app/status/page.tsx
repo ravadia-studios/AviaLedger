@@ -30,22 +30,35 @@ export default function SystemStatusPage() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const abortRef = React.useRef<AbortController | null>(null);
+
   const loadHealth = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setLoading(true);
     try {
-      const res = await fetch("/api/health?detail=1", { cache: "no-store" });
+      const res = await fetch("/api/health?detail=1", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       if (!res.ok) return;
       const json = (await res.json()) as HealthResponse;
-      if (json.ok) setHealth(json);
+      if (!controller.signal.aborted && json.ok) setHealth(json);
     } catch {
-      // keep last snapshot
+      // keep last snapshot or ignore abort
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     void loadHealth();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [loadHealth]);
 
   const recentPolls = health?.recentPolls ?? [];

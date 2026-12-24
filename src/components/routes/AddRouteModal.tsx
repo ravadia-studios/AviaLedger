@@ -36,11 +36,16 @@ export function AddRouteModal() {
 
   useEffect(() => {
     if (!isAddModalOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") closeAddModal();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [isAddModalOpen, closeAddModal]);
 
   if (!isAddModalOpen) return null;
@@ -136,7 +141,7 @@ export function AddRouteModal() {
             <div>
               <label
                 htmlFor="route-origin"
-                className="block text-[11px] font-medium text-zinc-400 mb-1.5"
+                className="block text-[11px] font-medium text-[#A89C8E] mb-1.5"
               >
                 Origin IATA
               </label>
@@ -150,7 +155,7 @@ export function AddRouteModal() {
                 className="glass-input w-full h-10 rounded-lg px-3 font-mono text-sm uppercase tracking-wider"
               />
               {errors.origin && (
-                <p className="mt-1 text-[11px] text-[#EF4444]">
+                <p className="mt-1 text-[11px] text-[#F07167]">
                   {errors.origin}
                 </p>
               )}
@@ -159,7 +164,7 @@ export function AddRouteModal() {
             <div>
               <label
                 htmlFor="route-destination"
-                className="block text-[11px] font-medium text-zinc-400 mb-1.5"
+                className="block text-[11px] font-medium text-[#A89C8E] mb-1.5"
               >
                 Destination IATA
               </label>
@@ -173,7 +178,7 @@ export function AddRouteModal() {
                 className="glass-input w-full h-10 rounded-lg px-3 font-mono text-sm uppercase tracking-wider"
               />
               {errors.destination && (
-                <p className="mt-1 text-[11px] text-[#EF4444]">
+                <p className="mt-1 text-[11px] text-[#F07167]">
                   {errors.destination}
                 </p>
               )}
@@ -184,7 +189,7 @@ export function AddRouteModal() {
             <div>
               <label
                 htmlFor="route-date"
-                className="block text-[11px] font-medium text-zinc-400 mb-1.5"
+                className="block text-[11px] font-medium text-[#A89C8E] mb-1.5"
               >
                 Departure Date
               </label>
@@ -196,7 +201,7 @@ export function AddRouteModal() {
                 className="glass-input w-full h-10 rounded-lg px-3 font-mono text-xs"
               />
               {errors.departDate && (
-                <p className="mt-1 text-[11px] text-[#EF4444]">
+                <p className="mt-1 text-[11px] text-[#F07167]">
                   {errors.departDate}
                 </p>
               )}
@@ -205,7 +210,7 @@ export function AddRouteModal() {
             <div>
               <label
                 htmlFor="route-stops"
-                className="block text-[11px] font-medium text-zinc-400 mb-1.5"
+                className="block text-[11px] font-medium text-[#A89C8E] mb-1.5"
               >
                 Stops Filter
               </label>
@@ -213,14 +218,14 @@ export function AddRouteModal() {
                 id="route-stops"
                 value={stopsBucket}
                 onChange={(e) => setStopsBucket(e.target.value as StopsBucket)}
-                className="glass-input w-full h-10 rounded-lg px-3 text-xs bg-[#0C0E13]"
+                className="glass-input w-full h-10 rounded-lg px-3 text-xs bg-[#120D0A]"
               >
                 <option value="NONSTOP">Nonstop</option>
                 <option value="ONE_STOP">1-Stop</option>
                 <option value="ANY">Any Stops</option>
               </select>
               {errors.stopsBucket && (
-                <p className="mt-1 text-[11px] text-[#EF4444]">
+                <p className="mt-1 text-[11px] text-[#F07167]">
                   {errors.stopsBucket}
                 </p>
               )}
@@ -230,7 +235,7 @@ export function AddRouteModal() {
           <div>
             <label
               htmlFor="route-target"
-              className="block text-[11px] font-medium text-zinc-400 mb-1.5"
+              className="block text-[11px] font-medium text-[#A89C8E] mb-1.5"
             >
               Target Alert Fare (INR, Optional)
             </label>
@@ -246,7 +251,7 @@ export function AddRouteModal() {
               className="glass-input w-full h-10 rounded-lg px-3 font-mono text-sm tabular-nums"
             />
             {errors.targetPriceInr && (
-              <p className="mt-1 text-[11px] text-[#EF4444]">
+              <p className="mt-1 text-[11px] text-[#F07167]">
                 {errors.targetPriceInr}
               </p>
             )}
@@ -254,7 +259,7 @@ export function AddRouteModal() {
 
           {/* Actions */}
           {errors.form && (
-            <p className="text-[11px] text-[#EF4444]">{errors.form}</p>
+            <p className="text-[11px] text-[#F07167]">{errors.form}</p>
           )}
           <div className="flex items-center justify-end gap-2.5 pt-2">
             <button

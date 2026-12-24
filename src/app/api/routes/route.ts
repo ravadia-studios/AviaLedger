@@ -500,6 +500,7 @@ export async function POST(request: Request) {
         stops_bucket,
         currency,
         pos_country,
+        target_price_inr,
         slot5_typical_inr,
         slot5_low_inr,
         slot5_high_inr,
@@ -520,6 +521,7 @@ export async function POST(request: Request) {
         ${stopsBucket},
         ${"INR"},
         ${"IN"},
+        ${targetPriceInr ?? null},
         ${synthetic.route.slot5TypicalInr},
         ${synthetic.route.slot5LowInr},
         ${synthetic.route.slot5HighInr},
@@ -541,7 +543,9 @@ export async function POST(request: Request) {
         currency,
         pos_country
       )
-      DO UPDATE SET subscriber_count = tracked_routes.subscriber_count + 1
+      DO UPDATE SET
+        subscriber_count = tracked_routes.subscriber_count + 1,
+        target_price_inr = COALESCE(EXCLUDED.target_price_inr, tracked_routes.target_price_inr)
       RETURNING *
     `;
 
@@ -643,10 +647,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         source: "neon",
-        route: {
-          ...hydratedRoute,
-          targetPriceInr: targetPriceInr ?? undefined,
-        },
+        route: hydratedRoute,
         intervals: hydratedIntervals,
         pollRun: insertedPollRun,
       },

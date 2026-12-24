@@ -10,18 +10,18 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        canvas: "#08090C",
-        surface: "#12141A",
+        canvas: "#0D0A08",
+        surface: "#15100C",
         accent: {
-          cyan: "#00B8EE",
-          emerald: "#10B981",
-          amber: "#F59E0B",
-          red: "#EF4444",
+          gold: "#E6C999",
+          "gold-deep": "#D4AE6A",
+          emerald: "#34D399",
+          coral: "#F07167",
         },
       },
       fontFamily: {
         sans: [
-          "Inter",
+          "var(--font-sans)",
           "ui-sans-serif",
           "system-ui",
           "-apple-system",
@@ -30,8 +30,13 @@ const config: Config = {
           "Roboto",
           "sans-serif",
         ],
+        serif: [
+          "var(--font-serif)",
+          "Georgia",
+          '"Times New Roman"',
+          "serif",
+        ],
         mono: [
-          '"JetBrains Mono"',
           "ui-monospace",
           "SFMono-Regular",
           "Menlo",
@@ -43,9 +48,9 @@ const config: Config = {
         ],
       },
       boxShadow: {
-        glass: "inset 0 1px 0 rgba(255,255,255,0.06)",
+        glass: "inset 0 1px 0 rgba(243,225,191,0.05)",
         "glass-hover":
-          "inset 0 1px 0 rgba(255,255,255,0.10), 0 8px 32px rgba(0,0,0,0.45)",
+          "inset 0 1px 0 rgba(243,225,191,0.10), 0 8px 32px rgba(0,0,0,0.5)",
       },
     },
   },

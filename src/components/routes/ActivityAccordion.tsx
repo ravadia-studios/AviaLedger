@@ -54,22 +54,32 @@ export function ActivityAccordion({
   const [alerts, setAlerts] = useState<AlertLogItem[]>([]);
   const [alertsLoading, setAlertsLoading] = useState(false);
 
+  const abortRef = React.useRef<AbortController | null>(null);
+
   const loadAlerts = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     setAlertsLoading(true);
     try {
-      const res = await fetch("/api/alerts", { cache: "no-store" });
+      const res = await fetch("/api/alerts", {
+        cache: "no-store",
+        signal: controller.signal,
+      });
       if (!res.ok) return;
       const json = (await res.json()) as {
         ok?: boolean;
         alerts?: AlertLogItem[];
       };
-      if (json.ok && Array.isArray(json.alerts)) {
+      if (!controller.signal.aborted && json.ok && Array.isArray(json.alerts)) {
         setAlerts(json.alerts);
       }
     } catch {
-      // ignore transient error
+      // ignore transient error or abort
     } finally {
-      setAlertsLoading(false);
+      if (abortRef.current === controller) {
+        setAlertsLoading(false);
+      }
     }
   }, []);
 
@@ -77,6 +87,9 @@ export function ActivityAccordion({
     if (expanded) {
       void loadAlerts();
     }
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [expanded, loadAlerts]);
 
   return (

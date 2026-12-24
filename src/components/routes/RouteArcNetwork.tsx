@@ -210,9 +210,19 @@ export function RouteArcNetwork() {
               return (
                 <g
                   key={mr.route.routeId}
-                  className="cursor-pointer"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Inspect ${mr.route.origin} to ${mr.route.destination} route`}
+                  className="cursor-pointer focus:outline-none"
                   onMouseEnter={() => setActiveId(mr.route.routeId)}
+                  onFocus={() => setActiveId(mr.route.routeId)}
                   onClick={() => router.push(`/route/${mr.route.slug}`)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      router.push(`/route/${mr.route.slug}`);
+                    }
+                  }}
                 >
                   <path
                     id={mr.pathId}

@@ -17,10 +17,31 @@ const plusJakartaSans = Plus_Jakarta_Sans({
   display: "swap",
 });
 
+const APP_URL =
+  process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://avialedger-zeta.vercel.app";
+
 export const metadata: Metadata = {
-  title: "AviaLedger — First Class Fare Intelligence",
+  metadataBase: new URL(APP_URL),
+  title: {
+    default: "AviaLedger — First Class Fare Intelligence",
+    template: "%s · AviaLedger",
+  },
   description:
     "Automated INR flight fare monitoring and instant email price-drop alerts by Ravadia Studios.",
+  openGraph: {
+    title: "AviaLedger — First Class Fare Intelligence",
+    description:
+      "Automated INR flight fare monitoring and instant email price-drop alerts by Ravadia Studios.",
+    url: APP_URL,
+    siteName: "AviaLedger",
+    type: "website",
+  },
+  twitter: {
+    card: "summary",
+    title: "AviaLedger — First Class Fare Intelligence",
+    description:
+      "Automated INR flight fare monitoring and instant email price-drop alerts by Ravadia Studios.",
+  },
 };
 
 export default function RootLayout({

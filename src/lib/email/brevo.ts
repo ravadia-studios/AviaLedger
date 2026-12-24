@@ -25,6 +25,15 @@ function scrubSecret(message: string, secret: string): string {
   return message.split(secret).join("[REDACTED]");
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 export async function sendVerificationEmail(
   input: VerificationEmailInput
 ): Promise<VerificationEmailResult> {
@@ -47,6 +56,11 @@ export async function sendVerificationEmail(
   const ruleSummary =
     rules.length > 0 ? rules.join(" · ") : "10%+ drop & new low alerts";
 
+  const appBase = (
+    process.env.NEXT_PUBLIC_APP_URL || "https://avialedger-zeta.vercel.app"
+  ).replace(/\/+$/, "");
+  const logoUrl = `${appBase}/images/avialedger-logo.png`;
+
   const subject = `Confirm your ${origin} -> ${destination} fare alert — AviaLedger`;
   const textContent = [
     `Confirm your ${origin} -> ${destination} fare alert`,
@@ -58,13 +72,23 @@ export async function sendVerificationEmail(
     "If you did not request this alert, ignore this email — you will not be subscribed.",
   ].join("\n");
 
+  const safeOrigin = escapeHtml(origin);
+  const safeDest = escapeHtml(destination);
+  const safeDate = escapeHtml(departDate);
+  const safeRules = escapeHtml(ruleSummary);
+  const safeVerifyUrl = escapeHtml(input.verifyUrl);
+  const safeLogoUrl = escapeHtml(logoUrl);
+
   const htmlContent = `
-  <div style="background:#0B0D12;color:#F4F4F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:24px;border-radius:12px;border:1px solid #27272A;max-width:520px;">
-    <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.08em;color:#38BDF8;font-weight:600;">Email Verification</div>
-    <h2 style="margin:6px 0 6px 0;font-size:20px;color:#FFFFFF;">Confirm your ${origin} &rarr; ${destination} fare alert</h2>
-    <p style="margin:0 0 14px 0;font-size:13px;color:#A1A1AA;">Depart ${departDate} &middot; ${ruleSummary}</p>
-    <a href="${input.verifyUrl}" style="display:inline-block;background:#00B8EE;color:#05070A;text-decoration:none;font-weight:600;font-size:13px;padding:10px 18px;border-radius:8px;">Confirm Email Alert</a>
-    <p style="margin:18px 0 0 0;padding-top:12px;border-top:1px solid #27272A;font-size:11px;line-height:1.5;color:#71717A;">
+  <div style="background:#0D0A08;color:#F6F1E9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:28px;border-radius:16px;border:1px solid rgba(232,214,179,0.16);max-width:520px;">
+    <div style="display:inline-flex;align-items:center;gap:8px;margin-bottom:14px;">
+      <img src="${safeLogoUrl}" alt="AviaLedger" width="24" height="24" style="display:block;object-fit:contain;" />
+      <span style="font-size:11px;text-transform:uppercase;letter-spacing:0.14em;color:#E6C999;font-weight:600;">AviaLedger</span>
+    </div>
+    <h2 style="margin:0 0 8px 0;font-size:21px;line-height:1.3;color:#F6F1E9;">Confirm your ${safeOrigin} &rarr; ${safeDest} fare alert</h2>
+    <p style="margin:0 0 18px 0;font-size:13px;line-height:1.5;color:#A89C8E;">Depart ${safeDate} &middot; ${safeRules}</p>
+    <a href="${safeVerifyUrl}" style="display:inline-block;background:linear-gradient(135deg,#F3E1BF 0%,#D4AE6A 100%);color:#140F0A;text-decoration:none;font-weight:600;font-size:13px;padding:11px 22px;border-radius:9999px;">Confirm Email Alert</a>
+    <p style="margin:22px 0 0 0;padding-top:14px;border-top:1px solid rgba(232,214,179,0.12);font-size:11px;line-height:1.5;color:#74685C;">
       If you did not request this alert, ignore this email &mdash; you will not be subscribed.
     </p>
   </div>

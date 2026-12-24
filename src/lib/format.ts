@@ -162,19 +162,30 @@ export function formatRelativeTime(iso: string | null | undefined): string {
   return `${diffDay}d ago`;
 }
 
+const IST_ISO_DATE_FORMATTER = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Kolkata",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+function dateKeyToUtcMs(dateKey: string): number {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  if (!y || !m || !d) return Number.NaN;
+  return Date.UTC(y, m - 1, d);
+}
+
 export function formatDepartureCountdown(isoDate: string): {
   label: string;
   isPast: boolean;
 } {
-  const target = new Date(`${isoDate}T00:00:00+05:30`);
-  if (Number.isNaN(target.getTime())) return { label: "", isPast: false };
-  const nowIst = new Date();
-  const todayStart = new Date(
-    nowIst.getFullYear(),
-    nowIst.getMonth(),
-    nowIst.getDate()
-  ).getTime();
-  const diffDays = Math.round((target.getTime() - todayStart) / 86400000);
+  const cleanDate = isoDate.trim().slice(0, 10);
+  const targetMs = dateKeyToUtcMs(cleanDate);
+  if (Number.isNaN(targetMs)) return { label: "", isPast: false };
+  const todayIstKey = IST_ISO_DATE_FORMATTER.format(new Date());
+  const todayMs = dateKeyToUtcMs(todayIstKey);
+  if (Number.isNaN(todayMs)) return { label: "", isPast: false };
+  const diffDays = Math.round((targetMs - todayMs) / 86400000);
   if (diffDays < 0) return { label: "Departed", isPast: true };
   if (diffDays === 0) return { label: "Today", isPast: false };
   if (diffDays === 1) return { label: "Tomorrow", isPast: false };
