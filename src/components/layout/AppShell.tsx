@@ -3,6 +3,10 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { RoutesProvider, useRoutes } from "@/components/providers/RoutesProvider";
+import {
+  PersonalizationProvider,
+  usePersonalization,
+} from "@/components/providers/PersonalizationProvider";
 import { TopNavbar } from "@/components/layout/TopNavbar";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { LiveFareTicker } from "@/components/layout/LiveFareTicker";
@@ -11,6 +15,7 @@ import { AddRouteModal } from "@/components/routes/AddRouteModal";
 
 function AppFooter() {
   const { dataSource, isHydrating } = useRoutes();
+  const { currency, timezoneShort, isConvertedCurrency } = usePersonalization();
 
   return (
     <footer className="border-t border-[#E8D6B3]/[0.09] bg-[#0B0806]">
@@ -29,7 +34,7 @@ function AppFooter() {
               </span>
             </div>
             <p className="text-xs leading-relaxed text-[#A89C8E] max-w-xs">
-              First-class automated INR fare monitoring &amp; instant price-drop
+              First-class automated fare monitoring &amp; instant price-drop
               alerts.
             </p>
             <div className="inline-flex items-center gap-2 rounded-full border border-[#E8D6B3]/[0.10] bg-[#17120E] px-2.5 py-1 text-[11px] text-[#A89C8E]">
@@ -44,10 +49,10 @@ function AppFooter() {
               />
               <span>
                 {isHydrating
-                  ? "Syncing · INR / IST"
+                  ? `Syncing · ${currency} / ${timezoneShort}`
                   : dataSource === "neon"
-                    ? "Live · INR / IST"
-                    : "Offline · INR / IST"}
+                    ? `Live · ${currency} / ${timezoneShort}`
+                    : `Offline · ${currency} / ${timezoneShort}`}
               </span>
             </div>
           </div>
@@ -90,7 +95,12 @@ function AppFooter() {
           <div className="space-y-2.5">
             <div className="text-xs font-semibold text-[#E6C999]">Data</div>
             <ul className="space-y-2 text-xs text-[#A89C8E]">
-              <li>Fares in INR · Times in IST</li>
+              <li>
+                {isConvertedCurrency
+                  ? `Polled in INR · Shown in ${currency}`
+                  : "Fares in INR"}
+                {" · "}Times in {timezoneShort}
+              </li>
               <li>Automated fare checks</li>
               <li>One-click unsubscribe alerts</li>
             </ul>
@@ -124,20 +134,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <RoutesProvider>
-      <div className="min-h-screen flex flex-col lounge-canvas text-[#F6F1E9]">
-        <TopNavbar onOpenPalette={() => setPaletteOpen(true)} />
-        <LiveFareTicker />
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-10 pb-20">
-          {children}
-        </main>
-        <AppFooter />
-        <CommandPalette
-          open={paletteOpen}
-          onClose={() => setPaletteOpen(false)}
-        />
-        <AddRouteModal />
-      </div>
-    </RoutesProvider>
+    <PersonalizationProvider>
+      <RoutesProvider>
+        <div className="min-h-screen flex flex-col lounge-canvas text-[#F6F1E9]">
+          <TopNavbar onOpenPalette={() => setPaletteOpen(true)} />
+          <LiveFareTicker />
+          <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-10 pb-20">
+            {children}
+          </main>
+          <AppFooter />
+          <CommandPalette
+            open={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+          />
+          <AddRouteModal />
+        </div>
+      </RoutesProvider>
+    </PersonalizationProvider>
   );
 }

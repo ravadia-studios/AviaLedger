@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, RefreshCw } from "lucide-react";
-import { formatIstDateTime12h } from "@/lib/format";
+import { usePersonalization } from "@/components/providers/PersonalizationProvider";
 import { AnimatedCounter, RevealOnScroll } from "@/components/ui/MotionPrimitives";
 
 interface HealthRecentPoll {
@@ -27,6 +27,7 @@ interface HealthResponse {
 }
 
 export default function SystemStatusPage() {
+  const { formatDateTime } = usePersonalization();
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -115,7 +116,7 @@ export default function SystemStatusPage() {
             </div>
             <div className="text-xs text-[#A89C8E]">
               {recentPolls[0]?.polledAt
-                ? `Last check completed ${formatIstDateTime12h(recentPolls[0].polledAt)}`
+                ? `Last check completed ${formatDateTime(recentPolls[0].polledAt)}`
                 : "Waiting for latest check"}
             </div>
           </div>
@@ -213,7 +214,7 @@ export default function SystemStatusPage() {
                     </span>
                   </div>
                   <span className="text-[11px] tabular-nums text-[#74685C]">
-                    {formatIstDateTime12h(poll.polledAt)}
+                    {formatDateTime(poll.polledAt)}
                   </span>
                 </div>
               );

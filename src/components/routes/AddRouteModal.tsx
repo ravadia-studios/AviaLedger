@@ -4,6 +4,8 @@ import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Calendar, PlaneTakeoff, X } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
+import { usePersonalization } from "@/components/providers/PersonalizationProvider";
+import { getSuggestedRouteForCountry } from "@/lib/geo";
 import { addRouteSchema } from "@/lib/validation/routeSchema";
 import type { StopsBucket } from "@/lib/types";
 
@@ -12,6 +14,8 @@ const DEFAULT_DEPART_DATE = "2027-01-24";
 export function AddRouteModal() {
   const router = useRouter();
   const { isAddModalOpen, addModalPrefill, closeAddModal, addRoute } = useRoutes();
+  const { country, isConvertedCurrency, formatFare, addWatched, setPersonalTarget } =
+    usePersonalization();
 
   const [origin, setOrigin] = useState("DEL");
   const [destination, setDestination] = useState("GOI");
@@ -22,17 +26,22 @@ export function AddRouteModal() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    if (!isAddModalOpen || !addModalPrefill) return;
-    if (addModalPrefill.origin) {
+    if (!isAddModalOpen) return;
+    const suggested = getSuggestedRouteForCountry(country);
+    if (addModalPrefill?.origin) {
       setOrigin(addModalPrefill.origin.trim().toUpperCase().slice(0, 3));
+    } else {
+      setOrigin(suggested.origin);
     }
-    if (addModalPrefill.destination) {
+    if (addModalPrefill?.destination) {
       setDestination(
         addModalPrefill.destination.trim().toUpperCase().slice(0, 3)
       );
+    } else {
+      setDestination(suggested.destination);
     }
     setErrors({});
-  }, [isAddModalOpen, addModalPrefill]);
+  }, [isAddModalOpen, addModalPrefill, country]);
 
   useEffect(() => {
     if (!isAddModalOpen) return;
@@ -84,6 +93,10 @@ export function AddRouteModal() {
         stopsBucket: parsed.data.stopsBucket,
         targetPriceInr: parsed.data.targetPriceInr,
       });
+      addWatched(created.slug);
+      if (parsed.data.targetPriceInr) {
+        setPersonalTarget(created.slug, parsed.data.targetPriceInr);
+      }
       closeAddModal();
       router.push(`/route/${created.slug}`);
     } catch {
@@ -254,12 +267,22 @@ export function AddRouteModal() {
           </div>
 
           <div>
-            <label
-              htmlFor="route-target"
-              className="block text-[11px] font-medium text-[#A89C8E] mb-1.5"
-            >
-              Target Alert Fare (INR, Optional)
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label
+                htmlFor="route-target"
+                className="block text-[11px] font-medium text-[#A89C8E]"
+              >
+                Target Alert Fare (INR, Optional)
+              </label>
+              {isConvertedCurrency &&
+                targetPriceInr.trim() !== "" &&
+                Number.isFinite(Number(targetPriceInr)) &&
+                Number(targetPriceInr) > 0 && (
+                  <span className="text-[10px] font-medium tabular-nums text-[#E6C999]">
+                    ≈ {formatFare(Number(targetPriceInr))}
+                  </span>
+                )}
+            </div>
             <input
               id="route-target"
               type="number"

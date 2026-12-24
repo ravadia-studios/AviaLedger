@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
-import { formatCompactInr, formatIstDateTime12h } from "@/lib/format";
+import { usePersonalization } from "@/components/providers/PersonalizationProvider";
 
 interface AlertLogItem {
   id: string;
@@ -50,6 +50,7 @@ export function ActivityAccordion({
   onRefreshHealth,
   healthLoading,
 }: ActivityAccordionProps) {
+  const { formatFare, formatDateTime } = usePersonalization();
   const [expanded, setExpanded] = useState(false);
   const [alerts, setAlerts] = useState<AlertLogItem[]>([]);
   const [alertsLoading, setAlertsLoading] = useState(false);
@@ -161,7 +162,7 @@ export function ActivityAccordion({
                         </span>
                       </div>
                       <span className="text-[11px] tabular-nums text-[#74685C] shrink-0">
-                        {formatIstDateTime12h(poll.polledAt)}
+                        {formatDateTime(poll.polledAt)}
                       </span>
                     </div>
                   );
@@ -233,12 +234,12 @@ export function ActivityAccordion({
                         </span>
                         {alert.priceInr !== null && (
                           <span className="tabular-nums text-[#A89C8E]">
-                            {formatCompactInr(alert.priceInr)}
+                            {formatFare(alert.priceInr)}
                           </span>
                         )}
                       </div>
                       <span className="text-[11px] tabular-nums text-[#74685C] shrink-0">
-                        {formatIstDateTime12h(alert.sentAt)}
+                        {formatDateTime(alert.sentAt)}
                       </span>
                     </div>
                   );

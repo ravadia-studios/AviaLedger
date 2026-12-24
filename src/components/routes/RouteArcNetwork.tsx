@@ -5,8 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
+import { usePersonalization } from "@/components/providers/PersonalizationProvider";
 import { getAirportCityName } from "@/lib/airports";
-import { formatCompactInr, formatDisplayDate } from "@/lib/format";
+import { formatDisplayDate } from "@/lib/format";
 import { AnimatedCounter, AnimatedCurrency, RevealOnScroll } from "@/components/ui/MotionPrimitives";
 
 // Stylized SVG hub coordinates (viewBox 0 0 640 320)
@@ -60,6 +61,8 @@ function arcPath(
 export function RouteArcNetwork() {
   const router = useRouter();
   const { routes, metricsByRouteId } = useRoutes();
+  const { isWatched, hasPersonalWatchlist, formatFare, currency } =
+    usePersonalization();
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const mappedRoutes = useMemo(() => {
@@ -118,7 +121,7 @@ export function RouteArcNetwork() {
               Every hub we watch, live.
             </h2>
             <p className="text-sm text-[#A89C8E] leading-relaxed">
-              Select any active route arc to inspect its latest INR fare, or
+              Select any active route arc to inspect its latest {currency} fare, or
               click through for full history and drop alerts.
             </p>
           </div>
@@ -218,6 +221,20 @@ export function RouteArcNetwork() {
             {/* Animated champagne arcs + gliding comet dots */}
             {mappedRoutes.map((mr) => {
               const isSelected = activeRoute?.routeId === mr.route.routeId;
+              const isRouteWatched = isWatched(mr.route.slug);
+              const strokeColor = isSelected
+                ? "#F3E1BF"
+                : isRouteWatched
+                  ? "#E6C999"
+                  : "url(#arcGold)";
+              const strokeW = isSelected ? 2.4 : isRouteWatched ? 1.9 : 1.2;
+              const strokeOp = isSelected
+                ? 0.96
+                : isRouteWatched
+                  ? 0.88
+                  : hasPersonalWatchlist
+                    ? 0.34
+                    : 0.62;
               return (
                 <g
                   key={mr.route.routeId}
@@ -239,16 +256,23 @@ export function RouteArcNetwork() {
                     id={mr.pathId}
                     d={mr.d}
                     fill="none"
-                    stroke={isSelected ? "#F3E1BF" : "url(#arcGold)"}
-                    strokeWidth={isSelected ? 2.2 : 1.3}
-                    strokeOpacity={isSelected ? 0.95 : 0.62}
+                    stroke={strokeColor}
+                    strokeWidth={strokeW}
+                    strokeOpacity={strokeOp}
                   />
                   {/* Invisible wider hit target */}
                   <path d={mr.d} fill="none" stroke="transparent" strokeWidth="14" />
                   {/* Lightweight gliding comet dot (halo + core, zero feGaussianBlur) */}
                   <g>
-                    <circle r={isSelected ? 7.5 : 5.5} fill="#F3E1BF" fillOpacity={isSelected ? 0.24 : 0.16} />
-                    <circle r={isSelected ? 3.2 : 2.3} fill="#FFF2D6" />
+                    <circle
+                      r={isSelected ? 7.5 : isRouteWatched ? 6.5 : 5.5}
+                      fill="#F3E1BF"
+                      fillOpacity={isSelected ? 0.26 : isRouteWatched ? 0.22 : 0.14}
+                    />
+                    <circle
+                      r={isSelected ? 3.2 : isRouteWatched ? 2.8 : 2.2}
+                      fill="#FFF2D6"
+                    />
                     <animateMotion dur={mr.dur} repeatCount="indefinite">
                       <mpath href={`#${mr.pathId}`} />
                     </animateMotion>
@@ -288,11 +312,11 @@ export function RouteArcNetwork() {
           <div className="absolute bottom-3 right-4 flex items-center gap-3 text-[10px] text-[#74685C]">
             <span className="inline-flex items-center gap-1.5">
               <span className="h-1.5 w-1.5 rounded-full bg-[#F3E1BF]" />
-              Live corridor
+              {hasPersonalWatchlist ? "Watched highlighted" : "Live corridor"}
             </span>
             <span>
               {activeRoute && activeMetrics
-                ? formatCompactInr(activeMetrics.currentPriceInr)
+                ? formatFare(activeMetrics.currentPriceInr)
                 : ""}
             </span>
           </div>

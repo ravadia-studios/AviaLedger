@@ -2,9 +2,15 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowDownRight, ArrowUpRight, ChevronRight } from "lucide-react";
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Bookmark,
+  ChevronRight,
+} from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
-import { formatCompactInr, formatDuration, formatIstDateTime12h } from "@/lib/format";
+import { usePersonalization } from "@/components/providers/PersonalizationProvider";
+import { formatDuration } from "@/lib/format";
 import { RevealOnScroll } from "@/components/ui/MotionPrimitives";
 import type { AnomalyEvent, AnomalyType } from "@/lib/types";
 
@@ -44,23 +50,38 @@ function EventTypeBadge({ type }: { type: Exclude<AnomalyType, "NORMAL"> }) {
 
 export default function PriceDropsPage() {
   const { allAnomalies, loadFullData, isLoadingFull } = useRoutes();
+  const {
+    hasPersonalWatchlist,
+    isWatched,
+    formatFare,
+    formatDateTime,
+    timezoneShort,
+  } = usePersonalization();
   const [filter, setFilter] = useState<EventFilter>("DROPS");
+  const [watchlistOnly, setWatchlistOnly] = useState(false);
 
   useEffect(() => {
     void loadFullData();
   }, [loadFullData]);
 
+  useEffect(() => {
+    if (!hasPersonalWatchlist && watchlistOnly) {
+      setWatchlistOnly(false);
+    }
+  }, [hasPersonalWatchlist, watchlistOnly]);
+
   const dedupedAnomalies = useMemo<AnomalyEvent[]>(() => {
     const seen = new Set<string>();
     const out: AnomalyEvent[] = [];
     for (const evt of allAnomalies) {
+      if (watchlistOnly && !isWatched(evt.routeSlug)) continue;
       const key = `${evt.routeId}:${roundToMinuteKey(evt.startedAt)}:${evt.priceInr}:${evt.type}`;
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(evt);
     }
     return out;
-  }, [allAnomalies]);
+  }, [allAnomalies, watchlistOnly, isWatched]);
 
   const counts = useMemo(() => {
     const drops = dedupedAnomalies.filter(
@@ -140,29 +161,51 @@ export default function PriceDropsPage() {
         </div>
       </div>
 
-      {/* Smoked-Bronze Filter Pills (fits cleanly on 1 row on 390px mobile & stadium pill on desktop) */}
-      <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 rounded-xl sm:rounded-full bg-[#19130E] border border-[#E8D6B3]/[0.10] p-1 w-full sm:w-auto">
-        {(
-          [
-            { key: "DROPS", short: `Drops (${counts.drops})`, full: `Drops & Deals (${counts.drops})` },
-            { key: "INCREASES", short: `Rises (${counts.increases})`, full: `Increases (${counts.increases})` },
-            { key: "ALL", short: `All (${counts.total})`, full: `All Changes (${counts.total})` },
-          ] as const
-        ).map((opt) => (
+      {/* Smoked-Bronze Filter Pills + Personal Watchlist Toggle */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="grid grid-cols-3 sm:inline-flex items-center gap-1 rounded-xl sm:rounded-full bg-[#19130E] border border-[#E8D6B3]/[0.10] p-1 w-full sm:w-auto">
+          {(
+            [
+              { key: "DROPS", short: `Drops (${counts.drops})`, full: `Drops & Deals (${counts.drops})` },
+              { key: "INCREASES", short: `Rises (${counts.increases})`, full: `Increases (${counts.increases})` },
+              { key: "ALL", short: `All (${counts.total})`, full: `All Changes (${counts.total})` },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.key}
+              type="button"
+              onClick={() => setFilter(opt.key)}
+              className={`rounded-lg sm:rounded-full px-2 sm:px-4 py-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap text-center transition-colors ${
+                filter === opt.key
+                  ? "bg-[#2B221A] text-[#F6F1E9] border border-[#E8D6B3]/[0.14]"
+                  : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
+              }`}
+            >
+              <span className="sm:hidden">{opt.short}</span>
+              <span className="hidden sm:inline">{opt.full}</span>
+            </button>
+          ))}
+        </div>
+
+        {hasPersonalWatchlist && (
           <button
-            key={opt.key}
             type="button"
-            onClick={() => setFilter(opt.key)}
-            className={`rounded-lg sm:rounded-full px-2 sm:px-4 py-1.5 text-[11px] sm:text-xs font-medium whitespace-nowrap text-center transition-colors ${
-              filter === opt.key
-                ? "bg-[#2B221A] text-[#F6F1E9] border border-[#E8D6B3]/[0.14]"
-                : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
+            onClick={() => setWatchlistOnly((prev) => !prev)}
+            aria-pressed={watchlistOnly}
+            className={`self-start sm:self-auto inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              watchlistOnly
+                ? "border-[#E6C999]/45 bg-[#2B221A] text-[#E6C999]"
+                : "border-[#E8D6B3]/[0.12] bg-[#19130E] text-[#A89C8E] hover:text-[#F6F1E9]"
             }`}
           >
-            <span className="sm:hidden">{opt.short}</span>
-            <span className="hidden sm:inline">{opt.full}</span>
+            <Bookmark
+              className={`h-3.5 w-3.5 ${
+                watchlistOnly ? "fill-[#E6C999] text-[#E6C999]" : ""
+              }`}
+            />
+            <span>My Watchlist</span>
           </button>
-        ))}
+        )}
       </div>
 
       {/* Feed Table (Desktop) + Crisp Summary Cards (Mobile) */}
@@ -185,7 +228,7 @@ export default function PriceDropsPage() {
                     <tr className="border-b border-[#E8D6B3]/[0.08] bg-[#19130E]/60 text-[11px] font-medium text-[#A89C8E]">
                       <th className="py-3 pl-5 pr-3">Change</th>
                       <th className="py-3 px-3">Route</th>
-                      <th className="py-3 px-3">Spotted (IST)</th>
+                      <th className="py-3 px-3">Spotted ({timezoneShort})</th>
                       <th className="py-3 px-3">Lasted</th>
                       <th className="py-3 px-3">Airline</th>
                       <th className="py-3 px-3 text-right">Fare</th>
@@ -243,7 +286,7 @@ export default function PriceDropsPage() {
                               </Link>
                             </td>
                             <td className="py-3.5 px-3 text-[11px] tabular-nums text-[#A89C8E] whitespace-nowrap">
-                              {formatIstDateTime12h(evt.startedAt)}
+                              {formatDateTime(evt.startedAt)}
                             </td>
                             <td className="py-3.5 px-3 text-[11px] tabular-nums text-[#A89C8E] whitespace-nowrap">
                               {lastedText}
@@ -252,7 +295,7 @@ export default function PriceDropsPage() {
                               {evt.airlineName}
                             </td>
                             <td className="py-3.5 px-3 text-right font-semibold tabular-nums text-[#F6F1E9] whitespace-nowrap">
-                              {formatCompactInr(evt.priceInr)}
+                              {formatFare(evt.priceInr)}
                             </td>
                             <td className="py-3.5 px-3 text-right text-[11px] tabular-nums whitespace-nowrap">
                               <span
@@ -319,7 +362,7 @@ export default function PriceDropsPage() {
                           </div>
                           <div className="text-right shrink-0">
                             <div className="text-base font-semibold tabular-nums text-[#F6F1E9]">
-                              {formatCompactInr(evt.priceInr)}
+                              {formatFare(evt.priceInr)}
                             </div>
                             <div
                               className={`text-[11px] font-medium tabular-nums ${
@@ -340,7 +383,10 @@ export default function PriceDropsPage() {
                         <div className="flex items-center justify-between text-[11px] text-[#A89C8E]">
                           <span>
                             {evt.airlineName} ·{" "}
-                            {formatIstDateTime12h(evt.startedAt).replace(" IST", "")}
+                            {formatDateTime(evt.startedAt).replace(
+                              ` ${timezoneShort}`,
+                              ""
+                            )}
                           </span>
                           <span className="inline-flex items-center gap-0.5 text-[#E6C999] font-medium">
                             View

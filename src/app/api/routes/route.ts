@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import {
   buildSyntheticRoute,
@@ -18,6 +19,20 @@ import type { PollRun, PriceInterval, TrackedRoute } from "@/lib/types";
 export const dynamic = "force-dynamic";
 
 const MAX_SPARKLINE_POINTS = 24;
+
+function sha256Hex(value: string): string {
+  return crypto.createHash("sha256").update(value).digest("hex");
+}
+
+function getClientIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  return realIp || "unknown";
+}
 
 function sanitizeError(err: unknown): string {
   const message =
@@ -489,6 +504,42 @@ export async function POST(request: Request) {
   try {
     await ensureDatabaseReady();
 
+    // Lightweight per-IP rate limit (max 6 new routes/hour) reusing subscription_rate_events
+    const ipHash = sha256Hex(`route-ip:${getClientIp(request)}`);
+    const existingRouteRows = await sql`
+      SELECT route_id
+      FROM tracked_routes
+      WHERE origin = ${origin}
+        AND destination = ${destination}
+        AND depart_date = ${departDate}
+        AND return_date IS NULL
+        AND cabin = ${"ECONOMY"}
+        AND stops_bucket = ${stopsBucket}
+        AND currency = ${"INR"}
+        AND pos_country = ${"IN"}
+      LIMIT 1
+    `;
+    const isNewRoute = existingRouteRows.length === 0;
+
+    if (isNewRoute) {
+      const rateRows = await sql`
+        SELECT COUNT(*)::int AS count
+        FROM subscription_rate_events
+        WHERE ip_hash = ${ipHash}
+          AND created_at >= NOW() - INTERVAL '1 hour'
+      `;
+      if (Number(rateRows[0]?.count ?? 0) >= 6) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "Rate limit reached: you can add up to 6 new routes per hour. Please try again later.",
+          },
+          { status: 429, headers: { "Cache-Control": "no-store" } }
+        );
+      }
+    }
+
     const upsertedRows = await sql`
       INSERT INTO tracked_routes (
         route_id,
@@ -551,6 +602,13 @@ export async function POST(request: Request) {
 
     const routeRow = upsertedRows[0] as Record<string, unknown>;
     const hydratedRoute = mapRouteRow(routeRow);
+    if (isNewRoute) {
+      const rlId = `rrl_${crypto.randomBytes(8).toString("hex")}`;
+      await sql`
+        INSERT INTO subscription_rate_events (id, ip_hash, email_hash, created_at)
+        VALUES (${rlId}, ${ipHash}, ${sha256Hex(`route:${hydratedRoute.routeId}`)}, NOW())
+      `;
+    }
     const routePairById = new Map<string, string>([
       [hydratedRoute.routeId, `${origin}-${destination}`],
     ]);

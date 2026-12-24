@@ -4,8 +4,16 @@ import React, { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, ArrowRight, Check, Copy, ExternalLink } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  Check,
+  Copy,
+  ExternalLink,
+} from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
+import { usePersonalization } from "@/components/providers/PersonalizationProvider";
 import { RouteAlertSubscribeCard } from "@/components/routes/RouteAlertSubscribeCard";
 
 const PriceStepChart = dynamic(
@@ -30,7 +38,6 @@ import {
   computePriceVerdict,
   formatCompactInr,
   formatDisplayDate,
-  formatIstDateTime12h,
   formatStopsCount,
   formatStopsLabel,
 } from "@/lib/format";
@@ -60,6 +67,16 @@ export default function RouteDetailPage() {
     loadRouteDetail,
     referenceNowIso,
   } = useRoutes();
+  const {
+    currency,
+    timezoneShort,
+    isConvertedCurrency,
+    formatFare,
+    formatDateTime,
+    isWatched,
+    toggleWatch,
+    getPersonalTarget,
+  } = usePersonalization();
 
   useEffect(() => {
     if (slug) {
@@ -190,6 +207,8 @@ export default function RouteDetailPage() {
         : "Economy";
 
   const visibleRows = showAllRows ? historyRows : historyRows.slice(0, 10);
+  const watching = isWatched(route.slug);
+  const personalTarget = getPersonalTarget(route.slug);
 
   const verdictColorClass =
     verdict.tone === "emerald"
@@ -246,10 +265,33 @@ export default function RouteDetailPage() {
               <p className="text-sm text-[#A89C8E]">
                 {originCity} to {destCity} · Departs{" "}
                 {formatDisplayDate(route.departDate)}
+                {personalTarget !== null && (
+                  <span className="ml-2 inline-flex items-center rounded-full border border-[#E6C999]/30 bg-[#E6C999]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#E6C999] tabular-nums">
+                    Your target: {formatFare(personalTarget)}
+                  </span>
+                )}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto shrink-0">
+              <button
+                type="button"
+                onClick={() => toggleWatch(route.slug)}
+                aria-pressed={watching}
+                className={`inline-flex items-center gap-1.5 h-10 rounded-full border px-4 text-xs font-medium transition-colors ${
+                  watching
+                    ? "border-[#E6C999]/45 bg-[#2B221A] text-[#E6C999]"
+                    : "border-[#E8D6B3]/18 bg-[#19130E]/90 hover:border-[#E8D6B3]/35 text-[#F6F1E9]"
+                }`}
+              >
+                <Bookmark
+                  className={`h-3.5 w-3.5 ${
+                    watching ? "fill-[#E6C999] text-[#E6C999]" : "text-[#A89C8E]"
+                  }`}
+                />
+                <span>{watching ? "Watching" : "Watch Route"}</span>
+              </button>
+
               <button
                 type="button"
                 onClick={handleCopyLink}
@@ -296,7 +338,7 @@ export default function RouteDetailPage() {
             </div>
             {route.lastCheckedAt && (
               <div className="tabular-nums whitespace-nowrap">
-                {formatIstDateTime12h(route.lastCheckedAt)}
+                {formatDateTime(route.lastCheckedAt)}
               </div>
             )}
           </div>
@@ -305,11 +347,11 @@ export default function RouteDetailPage() {
         <div className="bg-[#15100C] p-4 sm:p-5 space-y-1.5">
           <div className="text-xs text-[#A89C8E]">Typical Range</div>
           <div className="text-lg sm:text-xl font-semibold tabular-nums text-[#F6F1E9] leading-snug">
-            {formatCompactInr(route.slot5LowInr)} –{" "}
-            {formatCompactInr(route.slot5HighInr)}
+            {formatFare(route.slot5LowInr)} –{" "}
+            {formatFare(route.slot5HighInr)}
           </div>
           <div className="text-[11px] text-[#74685C]">
-            Average {formatCompactInr(route.slot5TypicalInr)}
+            Average {formatFare(route.slot5TypicalInr)}
           </div>
         </div>
 
@@ -319,9 +361,9 @@ export default function RouteDetailPage() {
             {lowPrice !== null ? <AnimatedCurrency value={lowPrice} /> : "—"}
           </div>
           <div className="text-[11px] text-[#74685C] tabular-nums leading-snug">
-            {lowAt ? formatIstDateTime12h(lowAt).split(",")[0] : "—"}
+            {lowAt ? formatDateTime(lowAt).split(",")[0] : "—"}
             {highPrice !== null
-              ? ` · High ${formatCompactInr(highPrice)}`
+              ? ` · High ${formatFare(highPrice)}`
               : ""}
           </div>
         </div>
@@ -347,7 +389,12 @@ export default function RouteDetailPage() {
               Price History
             </h2>
             <p className="text-xs text-[#A89C8E]">
-              Tracked fare changes over time in INR
+              Tracked fare changes over time in {currency}
+              {isConvertedCurrency && (
+                <span className="ml-1.5 text-[#74685C]">
+                  · Converted from {formatCompactInr(metrics.currentPriceInr)}
+                </span>
+              )}
             </p>
           </div>
           <div className="flex-1">
@@ -363,6 +410,7 @@ export default function RouteDetailPage() {
         <div className="lg:col-span-4">
           <RouteAlertSubscribeCard
             routeId={route.routeId}
+            routeSlug={route.slug}
             origin={route.origin}
             destination={route.destination}
             initialSubscriberCount={route.alertSubscriberCount ?? 0}
@@ -393,7 +441,9 @@ export default function RouteDetailPage() {
           <table className="w-full text-left border-collapse min-w-[600px]">
             <thead>
               <tr className="border-b border-[#E8D6B3]/[0.08] bg-[#19130E]/60 text-[11px] font-medium text-[#A89C8E]">
-                <th className="py-3 pl-5 pr-3">Date &amp; Time (IST)</th>
+                <th className="py-3 pl-5 pr-3">
+                  Date &amp; Time ({timezoneShort})
+                </th>
                 <th className="py-3 px-3 text-right">Fare</th>
                 <th className="py-3 px-3 text-right">Change</th>
                 <th className="py-3 px-3">Airline</th>
@@ -417,7 +467,7 @@ export default function RouteDetailPage() {
                     className="hover:bg-[#1E1712] transition-colors"
                   >
                     <td className="py-3.5 pl-5 pr-3 text-[11px] tabular-nums text-[#F6F1E9] whitespace-nowrap">
-                      {formatIstDateTime12h(iv.validFrom)}
+                      {formatDateTime(iv.validFrom)}
                       {isCurrent && (
                         <span className="ml-2 rounded-full bg-[#34D399]/12 border border-[#34D399]/25 px-2 py-0.5 text-[10px] font-medium text-[#34D399]">
                           Current
@@ -425,18 +475,18 @@ export default function RouteDetailPage() {
                       )}
                     </td>
                     <td className="py-3.5 px-3 text-right font-semibold tabular-nums text-[#F6F1E9] whitespace-nowrap">
-                      {formatCompactInr(iv.priceInr)}
+                      {formatFare(iv.priceInr)}
                     </td>
                     <td className="py-3.5 px-3 text-right text-[11px] tabular-nums whitespace-nowrap">
                       {deltaInr === null || deltaInr === 0 ? (
                         <span className="text-[#74685C]">—</span>
                       ) : deltaInr < 0 ? (
                         <span className="text-[#34D399]">
-                          -{formatCompactInr(Math.abs(deltaInr))}
+                          -{formatFare(Math.abs(deltaInr))}
                         </span>
                       ) : (
                         <span className="text-[#F07167]">
-                          +{formatCompactInr(deltaInr)}
+                          +{formatFare(deltaInr)}
                         </span>
                       )}
                     </td>
@@ -475,7 +525,10 @@ export default function RouteDetailPage() {
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="text-[11px] tabular-nums text-[#F6F1E9] whitespace-nowrap">
-                      {formatIstDateTime12h(iv.validFrom).replace(" IST", "")}
+                      {formatDateTime(iv.validFrom).replace(
+                        ` ${timezoneShort}`,
+                        ""
+                      )}
                     </span>
                     {isCurrent && (
                       <span className="rounded-full bg-[#34D399]/12 border border-[#34D399]/25 px-2 py-0.5 text-[10px] font-medium text-[#34D399]">
@@ -491,11 +544,11 @@ export default function RouteDetailPage() {
                         }`}
                       >
                         {deltaInr < 0 ? "-" : "+"}
-                        {formatCompactInr(Math.abs(deltaInr))}
+                        {formatFare(Math.abs(deltaInr))}
                       </span>
                     )}
                     <span className="text-sm font-semibold tabular-nums text-[#F6F1E9]">
-                      {formatCompactInr(iv.priceInr)}
+                      {formatFare(iv.priceInr)}
                     </span>
                   </div>
                 </div>

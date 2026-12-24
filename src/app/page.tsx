@@ -8,14 +8,18 @@ import {
   ArrowRight,
   ArrowUp,
   Bell,
+  Bookmark,
+  Check,
   Loader2,
   Plane,
   Plus,
   Search,
+  Share2,
   X,
 } from "lucide-react";
 import { CabinWindowBackdrop } from "@/components/layout/CabinWindowBackdrop";
 import { useRoutes } from "@/components/providers/RoutesProvider";
+import { usePersonalization } from "@/components/providers/PersonalizationProvider";
 import { ActivityAccordion } from "@/components/routes/ActivityAccordion";
 import { RouteArcNetwork } from "@/components/routes/RouteArcNetwork";
 import {
@@ -26,13 +30,14 @@ import {
   TiltGlassCard,
 } from "@/components/ui/MotionPrimitives";
 import { getAirportCityName } from "@/lib/airports";
+import { getSuggestedRouteForCountry } from "@/lib/geo";
 import {
   computePriceVerdict,
-  formatCompactInr,
   formatDepartureCountdown,
   formatDisplayDate,
   formatRelativeTime,
   formatStopsLabel,
+  rankRoutesForCountry,
 } from "@/lib/format";
 import type { PriceInterval } from "@/lib/types";
 
@@ -123,10 +128,12 @@ function GoldStepPreview({
   intervals,
   sparklinePoints,
   sparklineDaysToDepart,
+  formatFare,
 }: {
   intervals: PriceInterval[];
   sparklinePoints?: number[];
   sparklineDaysToDepart?: number[];
+  formatFare: (amountInr: number) => string;
 }) {
   const series = useMemo<Array<{ priceInr: number; daysToDepart: number }>>(() => {
     if (intervals.length >= 2) {
@@ -167,7 +174,7 @@ function GoldStepPreview({
         <span>Baseline recorded</span>
         {val > 0 && (
           <span className="mt-1 font-semibold tabular-nums text-[#E6C999]">
-            {formatCompactInr(val)}
+            {formatFare(val)}
           </span>
         )}
       </div>
@@ -367,18 +374,57 @@ export default function HomePage() {
     setSearchQuery,
     openAddModal,
   } = useRoutes();
+  const {
+    country,
+    countryName,
+    currency,
+    timezoneShort,
+    isWatched,
+    toggleWatch,
+    getPersonalTarget,
+    personalTargets,
+    viewScope,
+    setViewScope,
+    hasPersonalWatchlist,
+    formatFare,
+    copyWatchlistShareUrl,
+  } = usePersonalization();
 
   const [health, setHealth] = useState<HealthSummaryResponse | null>(null);
   const [healthLoading, setHealthLoading] = useState(false);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
+  const [tableScope, setTableScope] = useState<"all" | "personal">("all");
+  const [shareCopied, setShareCopied] = useState(false);
 
   const [quickOrigin, setQuickOrigin] = useState("DEL");
   const [quickDest, setQuickDest] = useState("BOM");
+  const quickTouchedRef = React.useRef(false);
 
   const [flightCode, setFlightCode] = useState("");
   const [lookupLoading, setLookupLoading] = useState(false);
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [lookupResult, setLookupResult] = useState<LookupResponse | null>(null);
+
+  useEffect(() => {
+    if (quickTouchedRef.current) return;
+    const suggested = getSuggestedRouteForCountry(country);
+    setQuickOrigin(suggested.origin);
+    setQuickDest(suggested.destination);
+  }, [country]);
+
+  useEffect(() => {
+    if (!hasPersonalWatchlist && tableScope === "personal") {
+      setTableScope("all");
+    }
+  }, [hasPersonalWatchlist, tableScope]);
+
+  const handleShareWatchlist = async () => {
+    const ok = await copyWatchlistShareUrl();
+    if (ok) {
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 1800);
+    }
+  };
 
   const healthAbortRef = React.useRef<AbortController | null>(null);
 
@@ -411,17 +457,34 @@ export default function HomePage() {
     };
   }, [loadHealth]);
 
+  const rankedRoutes = useMemo(
+    () => rankRoutesForCountry(routes, country),
+    [routes, country]
+  );
+
+  const watchedMatchedRoutes = useMemo(
+    () => rankedRoutes.filter((r) => isWatched(r.slug)),
+    [rankedRoutes, isWatched]
+  );
+
+  const activeScopeRoutes = useMemo(() => {
+    if (
+      hasPersonalWatchlist &&
+      viewScope === "personal" &&
+      watchedMatchedRoutes.length > 0
+    ) {
+      return watchedMatchedRoutes;
+    }
+    return rankedRoutes;
+  }, [hasPersonalWatchlist, viewScope, watchedMatchedRoutes, rankedRoutes]);
+
   const featuredRoute = useMemo(() => {
     if (selectedRouteId) {
-      const found = routes.find((r) => r.routeId === selectedRouteId);
+      const found = activeScopeRoutes.find((r) => r.routeId === selectedRouteId);
       if (found) return found;
     }
-    return (
-      routes.find((r) => r.origin === "DEL" && r.destination === "BOM") ??
-      routes[0] ??
-      null
-    );
-  }, [routes, selectedRouteId]);
+    return activeScopeRoutes[0] ?? rankedRoutes[0] ?? null;
+  }, [activeScopeRoutes, rankedRoutes, selectedRouteId]);
 
   const featuredMetrics = featuredRoute
     ? metricsByRouteId.get(featuredRoute.routeId) ?? null
@@ -431,14 +494,59 @@ export default function HomePage() {
     : [];
 
   const watchlistRoutes = useMemo(() => {
-    const others = routes.filter((r) => r.routeId !== featuredRoute?.routeId);
-    return (others.length >= 3 ? others : routes).slice(0, 3);
-  }, [routes, featuredRoute]);
+    const others = activeScopeRoutes.filter(
+      (r) => r.routeId !== featuredRoute?.routeId
+    );
+    if (others.length >= 3) return others.slice(0, 3);
+    if (activeScopeRoutes.length > 1) return activeScopeRoutes.slice(0, 3);
+    const fill = rankedRoutes.filter(
+      (r) => r.routeId !== featuredRoute?.routeId
+    );
+    return [...others, ...fill].slice(0, 3);
+  }, [activeScopeRoutes, rankedRoutes, featuredRoute]);
+
+  const personalStats = useMemo(() => {
+    const pool = activeScopeRoutes;
+    let lowestFareInr: number | null = null;
+    let lowestFarePair = "";
+    let bestDropPct = 0;
+    let bestDropPair = "";
+    let targetCount = 0;
+
+    for (const r of pool) {
+      const m = metricsByRouteId.get(r.routeId);
+      const price = m?.currentPriceInr ?? r.slot5TypicalInr;
+      if (price > 0 && (lowestFareInr === null || price < lowestFareInr)) {
+        lowestFareInr = price;
+        lowestFarePair = `${r.origin} → ${r.destination}`;
+      }
+      if (m && m.pctVsTypical < bestDropPct) {
+        bestDropPct = m.pctVsTypical;
+        bestDropPair = `${r.origin} → ${r.destination}`;
+      }
+      if (typeof personalTargets[r.slug.toLowerCase()] === "number") {
+        targetCount += 1;
+      }
+    }
+
+    return {
+      count: pool.length,
+      lowestFareInr,
+      lowestFarePair,
+      bestDropPct,
+      bestDropPair,
+      targetCount,
+    };
+  }, [activeScopeRoutes, metricsByRouteId, personalTargets]);
 
   const filteredRoutes = useMemo(() => {
+    const base =
+      tableScope === "personal" && watchedMatchedRoutes.length > 0
+        ? watchedMatchedRoutes
+        : rankedRoutes;
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return routes;
-    return routes.filter((route) => {
+    if (!q) return base;
+    return base.filter((route) => {
       const metrics = metricsByRouteId.get(route.routeId);
       const originCity = getAirportCityName(route.origin).toLowerCase();
       const destCity = getAirportCityName(route.destination).toLowerCase();
@@ -460,7 +568,7 @@ export default function HomePage() {
         .toLowerCase()
         .includes(q);
     });
-  }, [routes, metricsByRouteId, searchQuery]);
+  }, [rankedRoutes, watchedMatchedRoutes, tableScope, metricsByRouteId, searchQuery]);
 
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -501,6 +609,61 @@ export default function HomePage() {
       <section className="relative pt-2 sm:pt-4">
         <CabinWindowBackdrop />
 
+        {/* Personal Scope Toggle & Shareable Link Bar (visible when 1+ routes watched) */}
+        {hasPersonalWatchlist && (
+          <div className="relative z-10 mb-5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="inline-flex items-center gap-1 rounded-full bg-[#18120E]/92 border border-[#E8D6B3]/[0.14] p-1 backdrop-blur-md">
+              <button
+                type="button"
+                onClick={() => {
+                  setViewScope("personal");
+                  setSelectedRouteId(null);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                  viewScope === "personal"
+                    ? "bg-[#2B221A] text-[#E6C999] border border-[#E6C999]/30"
+                    : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
+                }`}
+              >
+                <Bookmark className="h-3 w-3 fill-current" />
+                <span>My Watchlist ({watchedMatchedRoutes.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewScope("all");
+                  setSelectedRouteId(null);
+                }}
+                className={`rounded-full px-3.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                  viewScope === "all"
+                    ? "bg-[#2B221A] text-[#F6F1E9] border border-[#E8D6B3]/[0.16]"
+                    : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
+                }`}
+              >
+                All Corridors ({routes.length})
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleShareWatchlist()}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E8D6B3]/[0.14] bg-[#18120E]/90 hover:border-[#E6C999]/40 px-3.5 py-1.5 text-[11px] font-medium text-[#E6C999] transition-colors whitespace-nowrap"
+            >
+              {shareCopied ? (
+                <>
+                  <Check className="h-3 w-3 text-[#34D399]" />
+                  <span className="text-[#34D399]">Copied</span>
+                </>
+              ) : (
+                <>
+                  <Share2 className="h-3 w-3" />
+                  <span>Share List</span>
+                </>
+              )}
+            </button>
+          </div>
+        )}
+
         <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
           {/* Left Column: Staggered Editorial Serif + Quick-Track Bar */}
           <div className="lg:col-span-6 space-y-6">
@@ -516,7 +679,7 @@ export default function HomePage() {
             </h1>
 
             <p className="anim-rise anim-delay-2 text-base text-[#A89C8E] max-w-md leading-relaxed">
-              Automated INR fare monitoring &amp; instant email drop alerts.
+              Automated {currency} fare monitoring &amp; instant email drop alerts.
             </p>
 
             {/* Interactive Smoked-Bronze Quick-Track Bar */}
@@ -535,7 +698,10 @@ export default function HomePage() {
                   type="text"
                   maxLength={3}
                   value={quickOrigin}
-                  onChange={(e) => setQuickOrigin(e.target.value.toUpperCase())}
+                  onChange={(e) => {
+                    quickTouchedRef.current = true;
+                    setQuickOrigin(e.target.value.toUpperCase());
+                  }}
                   aria-label="Origin airport code"
                   className="w-11 bg-transparent text-xs font-semibold uppercase tracking-wider text-[#F6F1E9] focus:outline-none text-center"
                 />
@@ -544,7 +710,10 @@ export default function HomePage() {
                   type="text"
                   maxLength={3}
                   value={quickDest}
-                  onChange={(e) => setQuickDest(e.target.value.toUpperCase())}
+                  onChange={(e) => {
+                    quickTouchedRef.current = true;
+                    setQuickDest(e.target.value.toUpperCase());
+                  }}
                   aria-label="Destination airport code"
                   className="w-11 bg-transparent text-xs font-semibold uppercase tracking-wider text-[#F6F1E9] focus:outline-none text-center"
                 />
@@ -602,18 +771,47 @@ export default function HomePage() {
                       </div>
                     </Link>
 
-                    <Link
-                      href={`/route/${featuredRoute.slug}`}
-                      className={`rounded-full border px-3 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
-                        (featuredRoute.alertSubscriberCount ?? 0) > 0
-                          ? "border-[#34D399]/25 bg-[#34D399]/12 text-[#34D399]"
-                          : "border-[#E8D6B3]/18 bg-[#221B15] text-[#E6C999] hover:border-[#E8D6B3]/35"
-                      }`}
-                    >
-                      {(featuredRoute.alertSubscriberCount ?? 0) > 0
-                        ? `Alert Active · ${featuredRoute.alertSubscriberCount} watching`
-                        : "Set Alert"}
-                    </Link>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleWatch(featuredRoute.slug)}
+                        aria-pressed={isWatched(featuredRoute.slug)}
+                        aria-label={
+                          isWatched(featuredRoute.slug)
+                            ? "Remove from watchlist"
+                            : "Add to watchlist"
+                        }
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                          isWatched(featuredRoute.slug)
+                            ? "border-[#E6C999]/45 bg-[#2B221A] text-[#E6C999]"
+                            : "border-[#E8D6B3]/[0.14] bg-[#19130E] text-[#A89C8E] hover:text-[#F6F1E9] hover:border-[#E8D6B3]/30"
+                        }`}
+                      >
+                        <Bookmark
+                          className={`h-3 w-3 ${
+                            isWatched(featuredRoute.slug)
+                              ? "fill-[#E6C999] text-[#E6C999]"
+                              : ""
+                          }`}
+                        />
+                        <span>
+                          {isWatched(featuredRoute.slug) ? "Watching" : "Watch"}
+                        </span>
+                      </button>
+
+                      <Link
+                        href={`/route/${featuredRoute.slug}`}
+                        className={`hidden sm:inline-flex rounded-full border px-3 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                          (featuredRoute.alertSubscriberCount ?? 0) > 0
+                            ? "border-[#34D399]/25 bg-[#34D399]/12 text-[#34D399]"
+                            : "border-[#E8D6B3]/18 bg-[#221B15] text-[#E6C999] hover:border-[#E8D6B3]/35"
+                        }`}
+                      >
+                        {(featuredRoute.alertSubscriberCount ?? 0) > 0
+                          ? `Alert Active · ${featuredRoute.alertSubscriberCount}`
+                          : "Set Alert"}
+                      </Link>
+                    </div>
                   </div>
 
                   {(() => {
@@ -635,9 +833,15 @@ export default function HomePage() {
                             )}
                           </div>
                           <div className="text-xs text-[#A89C8E] tabular-nums">
-                            Typical: {formatCompactInr(featuredRoute.slot5LowInr)}{" "}
-                            – {formatCompactInr(featuredRoute.slot5HighInr)}
+                            Typical: {formatFare(featuredRoute.slot5LowInr)} –{" "}
+                            {formatFare(featuredRoute.slot5HighInr)}
                           </div>
+                          {getPersonalTarget(featuredRoute.slug) !== null && (
+                            <div className="text-[11px] font-medium text-[#E6C999] tabular-nums">
+                              Your target:{" "}
+                              {formatFare(getPersonalTarget(featuredRoute.slug)!)}
+                            </div>
+                          )}
                         </div>
                         <VerdictPill label={v.label} tone={v.tone} />
                       </div>
@@ -646,10 +850,11 @@ export default function HomePage() {
 
                   <div className="pt-1">
                     <GoldStepPreview
-                      key={featuredRoute.routeId}
+                      key={`${featuredRoute.routeId}-${currency}`}
                       intervals={featuredIntervals}
                       sparklinePoints={featuredRoute.sparklinePoints}
                       sparklineDaysToDepart={featuredRoute.sparklineDaysToDepart}
+                      formatFare={formatFare}
                     />
                   </div>
 
@@ -716,7 +921,7 @@ export default function HomePage() {
                         ) : (
                           <>
                             <div className="text-sm font-semibold tabular-nums text-[#F6F1E9]">
-                              {formatCompactInr(m.currentPriceInr)}
+                              {formatFare(m.currentPriceInr)}
                             </div>
                             <div className="mt-0.5 flex items-center justify-end gap-1 text-[10px]">
                               <TrendChip pct={m.pctVsTypical} />
@@ -726,10 +931,47 @@ export default function HomePage() {
                       </div>
                     </div>
 
+                    {getPersonalTarget(route.slug) !== null && (
+                      <div className="text-[10px] font-medium text-[#E6C999] tabular-nums">
+                        Your target: {formatFare(getPersonalTarget(route.slug)!)}
+                      </div>
+                    )}
+
                     <div className="flex items-center justify-between pt-2 border-t border-[#E8D6B3]/[0.07]">
-                      <span className="text-[10px] text-[#74685C] tabular-nums">
-                        {formatDisplayDate(route.departDate)}
-                      </span>
+                      <div className="flex items-center gap-2 min-w-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleWatch(route.slug);
+                          }}
+                          aria-pressed={isWatched(route.slug)}
+                          aria-label={
+                            isWatched(route.slug)
+                              ? `Remove ${route.origin} to ${route.destination} from watchlist`
+                              : `Watch ${route.origin} to ${route.destination}`
+                          }
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                            isWatched(route.slug)
+                              ? "border-[#E6C999]/40 bg-[#2B221A] text-[#E6C999]"
+                              : "border-[#E8D6B3]/[0.10] bg-[#19130E] text-[#74685C] hover:text-[#E6C999]"
+                          }`}
+                        >
+                          <Bookmark
+                            className={`h-2.5 w-2.5 ${
+                              isWatched(route.slug)
+                                ? "fill-[#E6C999] text-[#E6C999]"
+                                : ""
+                            }`}
+                          />
+                          <span>
+                            {isWatched(route.slug) ? "Watching" : "Watch"}
+                          </span>
+                        </button>
+                        <span className="text-[10px] text-[#74685C] tabular-nums truncate">
+                          {formatDisplayDate(route.departDate)}
+                        </span>
+                      </div>
                       <MicroSparkline
                         intervals={ivs}
                         sparklinePoints={route.sparklinePoints}
@@ -743,6 +985,69 @@ export default function HomePage() {
           </div>
         )}
       </section>
+
+      {/* Personal / Country-Scoped Stats Strip */}
+      <div className="relative z-10 rounded-2xl border border-[#E8D6B3]/[0.11] overflow-hidden grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#E8D6B3]/[0.09]">
+        <div className="bg-[#15100C] p-4 sm:p-5 space-y-1">
+          <div className="text-[11px] text-[#A89C8E]">
+            {hasPersonalWatchlist && viewScope === "personal"
+              ? "Your Watched Routes"
+              : "Tracked Corridors"}
+          </div>
+          <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#F6F1E9]">
+            <AnimatedCounter value={personalStats.count} />
+          </div>
+          <div className="text-[10px] text-[#74685C] truncate">
+            {hasPersonalWatchlist && viewScope === "personal"
+              ? "Synced to this browser"
+              : `Ranked for ${countryName}`}
+          </div>
+        </div>
+
+        <div className="bg-[#15100C] p-4 sm:p-5 space-y-1">
+          <div className="text-[11px] text-[#A89C8E]">Lowest Fare</div>
+          <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#34D399]">
+            {personalStats.lowestFareInr !== null ? (
+              formatFare(personalStats.lowestFareInr)
+            ) : (
+              "—"
+            )}
+          </div>
+          <div className="text-[10px] text-[#74685C] truncate">
+            {personalStats.lowestFarePair || "Updating"}
+          </div>
+        </div>
+
+        <div className="bg-[#15100C] p-4 sm:p-5 space-y-1">
+          <div className="text-[11px] text-[#A89C8E]">Best Drop vs Typical</div>
+          <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#E6C999]">
+            {personalStats.bestDropPct < 0
+              ? `${personalStats.bestDropPct.toFixed(0)}%`
+              : "Steady"}
+          </div>
+          <div className="text-[10px] text-[#74685C] truncate">
+            {personalStats.bestDropPct < 0
+              ? personalStats.bestDropPair
+              : "Within typical range"}
+          </div>
+        </div>
+
+        <div className="bg-[#15100C] p-4 sm:p-5 space-y-1">
+          <div className="text-[11px] text-[#A89C8E]">
+            {personalStats.targetCount > 0 ? "Personal Targets" : "Local View"}
+          </div>
+          <div className="text-xl sm:text-2xl font-semibold tabular-nums text-[#F6F1E9]">
+            {personalStats.targetCount > 0
+              ? personalStats.targetCount
+              : `${currency} · ${timezoneShort}`}
+          </div>
+          <div className="text-[10px] text-[#74685C] truncate">
+            {personalStats.targetCount > 0
+              ? `Saved caps · ${currency}`
+              : `${countryName} auto-view`}
+          </div>
+        </div>
+      </div>
 
       {/* Subtle Champagne Section Divider */}
       <div className="h-px w-full bg-gradient-to-r from-transparent via-[#E8D6B3]/18 to-transparent" />
@@ -832,7 +1137,7 @@ export default function HomePage() {
                 </div>
                 <div className="rounded-lg border border-[#E8D6B3]/[0.12] bg-[#120D0A] px-2.5 py-1.5 text-[10px] leading-tight text-right">
                   <div className="font-semibold text-[#F6F1E9] tabular-nums">
-                    DEL → BOM · ₹4,490
+                    DEL → BOM · {formatFare(4490)}
                   </div>
                   <div className="text-[#34D399]">Target alert sent</div>
                 </div>
@@ -864,26 +1169,55 @@ export default function HomePage() {
               </p>
             </div>
 
-            <div className="relative w-full sm:w-64">
-              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#74685C]" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filter city or code..."
-                aria-label="Filter tracked corridors"
-                className="glass-input h-9 w-full rounded-full pl-9 pr-8 text-xs"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  aria-label="Clear filter"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#74685C] hover:text-[#F6F1E9]"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full sm:w-auto">
+              {hasPersonalWatchlist && (
+                <div className="inline-flex items-center gap-0.5 rounded-full bg-[#19130E] border border-[#E8D6B3]/[0.10] p-0.5 self-start sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => setTableScope("personal")}
+                    className={`rounded-full px-3 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                      tableScope === "personal"
+                        ? "bg-[#2B221A] text-[#E6C999] border border-[#E6C999]/30"
+                        : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
+                    }`}
+                  >
+                    My Watchlist
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTableScope("all")}
+                    className={`rounded-full px-3 py-1 text-[11px] font-medium whitespace-nowrap transition-colors ${
+                      tableScope === "all"
+                        ? "bg-[#2B221A] text-[#F6F1E9] border border-[#E8D6B3]/[0.14]"
+                        : "text-[#A89C8E] border border-transparent hover:text-[#F6F1E9]"
+                    }`}
+                  >
+                    All
+                  </button>
+                </div>
               )}
+
+              <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#74685C]" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter city or code..."
+                  aria-label="Filter tracked corridors"
+                  className="glass-input h-9 w-full rounded-full pl-9 pr-8 text-xs"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Clear filter"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#74685C] hover:text-[#F6F1E9]"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -942,6 +1276,8 @@ export default function HomePage() {
                       route.slot5HighInr
                     );
                     const subs = route.alertSubscriberCount ?? 0;
+                    const watched = isWatched(route.slug);
+                    const personalTarget = getPersonalTarget(route.slug);
 
                     return (
                       <tr
@@ -950,14 +1286,50 @@ export default function HomePage() {
                         className="group cursor-pointer hover:bg-[#1E1712] transition-colors"
                       >
                         <td className="py-4 pl-5 pr-3">
-                          <div className="flex items-center gap-2 text-sm font-semibold text-[#F6F1E9]">
-                            <span>{route.origin}</span>
-                            <ArrowRight className="h-3.5 w-3.5 text-[#E6C999]" />
-                            <span>{route.destination}</span>
-                          </div>
-                          <div className="mt-1 text-[11px] text-[#A89C8E]">
-                            {originCity} to {destCity} ·{" "}
-                            {formatStopsLabel(route.stopsBucket)}
+                          <div className="flex items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleWatch(route.slug);
+                              }}
+                              aria-pressed={watched}
+                              aria-label={
+                                watched
+                                  ? `Remove ${route.origin} to ${route.destination} from watchlist`
+                                  : `Watch ${route.origin} to ${route.destination}`
+                              }
+                              title={watched ? "Remove from watchlist" : "Watch route"}
+                              className={`flex h-7 w-7 items-center justify-center rounded-full border transition-colors shrink-0 ${
+                                watched
+                                  ? "border-[#E6C999]/45 bg-[#2B221A] text-[#E6C999]"
+                                  : "border-[#E8D6B3]/[0.10] bg-[#19130E] text-[#74685C] hover:text-[#E6C999] hover:border-[#E8D6B3]/30"
+                              }`}
+                            >
+                              <Bookmark
+                                className={`h-3.5 w-3.5 ${
+                                  watched ? "fill-[#E6C999]" : ""
+                                }`}
+                              />
+                            </button>
+                            <div>
+                              <div className="flex items-center gap-2 text-sm font-semibold text-[#F6F1E9]">
+                                <span>{route.origin}</span>
+                                <ArrowRight className="h-3.5 w-3.5 text-[#E6C999]" />
+                                <span>{route.destination}</span>
+                              </div>
+                              <div className="mt-1 text-[11px] text-[#A89C8E] flex flex-wrap items-center gap-1.5">
+                                <span>
+                                  {originCity} to {destCity} ·{" "}
+                                  {formatStopsLabel(route.stopsBucket)}
+                                </span>
+                                {personalTarget !== null && (
+                                  <span className="rounded-full border border-[#E6C999]/25 bg-[#E6C999]/10 px-2 py-0.5 text-[10px] font-medium text-[#E6C999] tabular-nums">
+                                    Your target: {formatFare(personalTarget)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
                           </div>
                         </td>
 
@@ -980,7 +1352,7 @@ export default function HomePage() {
                           <div className="flex items-center justify-end gap-2">
                             <TrendChip pct={metrics.pctVsTypical} />
                             <span className="text-sm font-semibold tabular-nums text-[#F6F1E9]">
-                              {formatCompactInr(metrics.currentPriceInr)}
+                              {formatFare(metrics.currentPriceInr)}
                             </span>
                           </div>
                           <div className="mt-1 text-[11px] text-[#74685C]">
@@ -1000,14 +1372,14 @@ export default function HomePage() {
                                 />
                               </div>
                               <div className="mt-2 flex items-center justify-between text-[10px] tabular-nums text-[#A89C8E]">
-                                <span>Low {formatCompactInr(low)}</span>
-                                <span>High {formatCompactInr(high)}</span>
+                                <span>Low {formatFare(low)}</span>
+                                <span>High {formatFare(high)}</span>
                               </div>
                             </div>
                           ) : (
                             <div>
                               <span className="inline-flex items-center rounded-full border border-[#E8D6B3]/[0.12] bg-[#221B15] px-2.5 py-0.5 text-[10px] font-medium text-[#E6C999] tabular-nums">
-                                Baseline recorded · {formatCompactInr(low)}
+                                Baseline recorded · {formatFare(low)}
                               </span>
                               <div className="mt-1 text-[10px] text-[#74685C]">
                                 Waiting for next price change
@@ -1057,28 +1429,60 @@ export default function HomePage() {
                 route.slot5HighInr
               );
               const subs = route.alertSubscriberCount ?? 0;
+              const watched = isWatched(route.slug);
+              const personalTarget = getPersonalTarget(route.slug);
 
               return (
-                <button
+                <div
                   key={route.routeId}
-                  type="button"
                   onClick={() => router.push(`/route/${route.slug}`)}
-                  className="w-full text-left p-4 hover:bg-[#1E1712] transition-colors space-y-2"
+                  className="w-full cursor-pointer text-left p-4 hover:bg-[#1E1712] transition-colors space-y-2"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-1.5 text-sm font-semibold text-[#F6F1E9]">
-                        <span>{route.origin}</span>
-                        <ArrowRight className="h-3.5 w-3.5 text-[#E6C999]" />
-                        <span>{route.destination}</span>
-                      </div>
-                      <div className="mt-0.5 text-[11px] text-[#A89C8E]">
-                        {originCity} to {destCity} · {countdown.label}
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleWatch(route.slug);
+                        }}
+                        aria-pressed={watched}
+                        aria-label={
+                          watched
+                            ? `Remove ${route.origin} to ${route.destination} from watchlist`
+                            : `Watch ${route.origin} to ${route.destination}`
+                        }
+                        className={`mt-0.5 flex h-7 w-7 items-center justify-center rounded-full border shrink-0 transition-colors ${
+                          watched
+                            ? "border-[#E6C999]/45 bg-[#2B221A] text-[#E6C999]"
+                            : "border-[#E8D6B3]/[0.12] bg-[#19130E] text-[#74685C]"
+                        }`}
+                      >
+                        <Bookmark
+                          className={`h-3.5 w-3.5 ${
+                            watched ? "fill-[#E6C999]" : ""
+                          }`}
+                        />
+                      </button>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 text-sm font-semibold text-[#F6F1E9]">
+                          <span>{route.origin}</span>
+                          <ArrowRight className="h-3.5 w-3.5 text-[#E6C999]" />
+                          <span>{route.destination}</span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-[#A89C8E] truncate">
+                          {originCity} to {destCity} · {countdown.label}
+                        </div>
+                        {personalTarget !== null && (
+                          <div className="mt-1 text-[10px] font-medium text-[#E6C999] tabular-nums">
+                            Your target: {formatFare(personalTarget)}
+                          </div>
+                        )}
                       </div>
                     </div>
-                    <div className="text-right">
+                    <div className="text-right shrink-0">
                       <div className="text-base font-semibold tabular-nums text-[#F6F1E9]">
-                        {formatCompactInr(metrics.currentPriceInr)}
+                        {formatFare(metrics.currentPriceInr)}
                       </div>
                       <TrendChip pct={metrics.pctVsTypical} />
                     </div>
@@ -1098,7 +1502,7 @@ export default function HomePage() {
                       <VerdictPill label={verdict.label} tone={verdict.tone} />
                     </div>
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -1245,7 +1649,7 @@ export default function HomePage() {
                   >
                     {primaryMatch.currentPriceInr !== null && (
                       <span className="tabular-nums">
-                        {formatCompactInr(primaryMatch.currentPriceInr)}
+                        {formatFare(primaryMatch.currentPriceInr)}
                       </span>
                     )}
                     <span>View Route →</span>

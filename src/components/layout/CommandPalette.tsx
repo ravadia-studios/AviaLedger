@@ -12,8 +12,9 @@ import {
   X,
 } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
+import { usePersonalization } from "@/components/providers/PersonalizationProvider";
 import { getAirportCityName } from "@/lib/airports";
-import { formatCompactInr } from "@/lib/format";
+import { rankRoutesForCountry } from "@/lib/format";
 
 interface CommandItem {
   id: string;
@@ -21,6 +22,7 @@ interface CommandItem {
   title: string;
   subtitle?: string;
   rightText?: string;
+  watched?: boolean;
   icon: React.ReactNode;
   onSelect: () => void;
 }
@@ -34,6 +36,7 @@ export function CommandPalette({
 }) {
   const router = useRouter();
   const { routes, metricsByRouteId, openAddModal } = useRoutes();
+  const { country, isWatched, formatFare } = usePersonalization();
   const [query, setQuery] = useState("");
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -54,7 +57,7 @@ export function CommandPalette({
         id: "action-track",
         group: "Actions",
         title: "Track a New Flight",
-        subtitle: "Monitor a route for INR drops",
+        subtitle: "Monitor a route for fare drops",
         icon: <Plus className="h-4 w-4 text-[#E6C999]" />,
         onSelect: () => {
           onClose();
@@ -63,16 +66,24 @@ export function CommandPalette({
       },
     ];
 
-    const routeItems: CommandItem[] = routes.map((route) => {
+    const ranked = rankRoutesForCountry(routes, country);
+    const sortedRoutes = [
+      ...ranked.filter((r) => isWatched(r.slug)),
+      ...ranked.filter((r) => !isWatched(r.slug)),
+    ];
+
+    const routeItems: CommandItem[] = sortedRoutes.map((route) => {
       const m = metricsByRouteId.get(route.routeId);
       const originCity = getAirportCityName(route.origin);
       const destCity = getAirportCityName(route.destination);
+      const watched = isWatched(route.slug);
       return {
         id: `route-${route.routeId}`,
         group: "Routes",
         title: `${route.origin} → ${route.destination}`,
         subtitle: `${originCity} to ${destCity}`,
-        rightText: m ? formatCompactInr(m.currentPriceInr) : undefined,
+        rightText: m ? formatFare(m.currentPriceInr) : undefined,
+        watched,
         icon: <Plane className="h-4 w-4 text-[#E6C999]" />,
         onSelect: () => {
           onClose();
@@ -135,7 +146,7 @@ export function CommandPalette({
         .toLowerCase()
         .includes(q)
     );
-  }, [query, routes, metricsByRouteId, onClose, openAddModal, router]);
+  }, [query, routes, metricsByRouteId, onClose, openAddModal, router, country, isWatched, formatFare]);
 
   useEffect(() => {
     setActiveIdx(0);
@@ -227,8 +238,14 @@ export function CommandPalette({
                   <div className="flex items-center gap-3 min-w-0">
                     <span className="shrink-0">{item.icon}</span>
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#F6F1E9] truncate">
-                        {item.title}
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[#F6F1E9] truncate">
+                        <span>{item.title}</span>
+                        {item.watched && (
+                          <span
+                            title="In your watchlist"
+                            className="inline-block h-1.5 w-1.5 rounded-full bg-[#E6C999] shrink-0"
+                          />
+                        )}
                       </div>
                       {item.subtitle && (
                         <div className="text-[11px] text-[#A89C8E] truncate">

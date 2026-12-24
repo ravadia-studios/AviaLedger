@@ -2,9 +2,11 @@
 
 import React, { useEffect, useState } from "react";
 import { Bell, CheckCircle2, Loader2 } from "lucide-react";
+import { usePersonalization } from "@/components/providers/PersonalizationProvider";
 
 interface RouteAlertSubscribeCardProps {
   routeId: string;
+  routeSlug?: string;
   origin: string;
   destination: string;
   initialSubscriberCount: number;
@@ -18,10 +20,19 @@ interface SubscribeResponse {
 
 export function RouteAlertSubscribeCard({
   routeId,
+  routeSlug,
   origin,
   destination,
   initialSubscriberCount,
 }: RouteAlertSubscribeCardProps) {
+  const {
+    isConvertedCurrency,
+    formatFare,
+    addWatched,
+    setPersonalTarget,
+    getPersonalTarget,
+  } = usePersonalization();
+
   const [email, setEmail] = useState("");
   const [targetInput, setTargetInput] = useState("");
   const [notifyOnDrop, setNotifyOnDrop] = useState(true);
@@ -34,6 +45,16 @@ export function RouteAlertSubscribeCard({
   useEffect(() => {
     setSubCount(initialSubscriberCount);
   }, [initialSubscriberCount, routeId]);
+
+  useEffect(() => {
+    if (!routeSlug) return;
+    const saved = getPersonalTarget(routeSlug);
+    if (saved && targetInput === "") {
+      setTargetInput(String(saved));
+    }
+    // Only prefill on route change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [routeSlug]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,8 +97,15 @@ export function RouteAlertSubscribeCard({
         return;
       }
 
+      if (routeSlug) {
+        addWatched(routeSlug);
+        if (parsedTarget !== null) {
+          setPersonalTarget(routeSlug, parsedTarget);
+        }
+      }
+
       setConfirmation(
-        `Check your inbox to confirm (${json.emailMasked ?? "your email"}). Every alert email includes a one-click unsubscribe link.`
+        `Check your inbox to confirm (${json.emailMasked ?? "your email"}). Added to your personal watchlist with one-click unsubscribe.`
       );
       setEmail("");
       setTargetInput("");
@@ -149,13 +177,23 @@ export function RouteAlertSubscribeCard({
           </div>
 
           <div>
-            <label
-              htmlFor="sub-target"
-              className="block text-xs font-medium text-[#F6F1E9] mb-1.5"
-            >
-              Target price in INR{" "}
-              <span className="font-normal text-[#74685C]">(optional)</span>
-            </label>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label
+                htmlFor="sub-target"
+                className="block text-xs font-medium text-[#F6F1E9]"
+              >
+                Target price in INR{" "}
+                <span className="font-normal text-[#74685C]">(optional)</span>
+              </label>
+              {isConvertedCurrency &&
+                targetInput.trim() !== "" &&
+                Number.isFinite(Number(targetInput)) &&
+                Number(targetInput) >= 500 && (
+                  <span className="text-[11px] font-medium tabular-nums text-[#E6C999]">
+                    ≈ {formatFare(Number(targetInput))}
+                  </span>
+                )}
+            </div>
             <input
               id="sub-target"
               type="number"

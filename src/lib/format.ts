@@ -1,5 +1,209 @@
 import type { StopsBucket } from "@/lib/types";
 
+export type SupportedCurrency = "INR" | "AED" | "SGD" | "USD" | "GBP" | "EUR";
+
+const CURRENCY_FORMATTERS: Record<SupportedCurrency, Intl.NumberFormat> = {
+  INR: new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 0,
+  }),
+  AED: new Intl.NumberFormat("en-AE", {
+    style: "currency",
+    currency: "AED",
+    maximumFractionDigits: 0,
+  }),
+  SGD: new Intl.NumberFormat("en-SG", {
+    style: "currency",
+    currency: "SGD",
+    maximumFractionDigits: 0,
+  }),
+  USD: new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  }),
+  GBP: new Intl.NumberFormat("en-GB", {
+    style: "currency",
+    currency: "GBP",
+    maximumFractionDigits: 0,
+  }),
+  EUR: new Intl.NumberFormat("en-IE", {
+    style: "currency",
+    currency: "EUR",
+    maximumFractionDigits: 0,
+  }),
+};
+
+const DOMESTIC_INDIA_HUBS = new Set([
+  "DEL",
+  "BOM",
+  "BLR",
+  "IXR",
+  "CCU",
+  "HYD",
+  "MAA",
+  "GOI",
+  "GOX",
+  "PNQ",
+  "AMD",
+  "COK",
+  "JAI",
+  "LKO",
+  "PAT",
+  "GAU",
+  "BBI",
+  "SXR",
+  "IXC",
+  "VNS",
+  "IDR",
+  "NAG",
+  "TRV",
+  "ATQ",
+  "IXB",
+]);
+
+const UAE_HUBS = new Set(["DXB", "AUH"]);
+const SG_HUBS = new Set(["SIN"]);
+
+export function convertFromInr(
+  amountInr: number,
+  currency: SupportedCurrency,
+  rates: Record<SupportedCurrency, number>
+): number {
+  if (!Number.isFinite(amountInr)) return 0;
+  if (currency === "INR") return Math.round(amountInr);
+  const rate = rates[currency];
+  if (!Number.isFinite(rate) || rate <= 0) return Math.round(amountInr);
+  return Math.round(amountInr * rate);
+}
+
+export function formatMoney(
+  amountInr: number,
+  currency: SupportedCurrency,
+  rates: Record<SupportedCurrency, number>
+): string {
+  const converted = convertFromInr(amountInr, currency, rates);
+  if (currency === "INR") {
+    return `₹${converted.toLocaleString("en-IN")}`;
+  }
+  if (currency === "AED") {
+    return `AED ${converted.toLocaleString("en-US")}`;
+  }
+  if (currency === "SGD") {
+    return `S$${converted.toLocaleString("en-US")}`;
+  }
+  const formatter = CURRENCY_FORMATTERS[currency];
+  return formatter ? formatter.format(converted) : `$${converted.toLocaleString("en-US")}`;
+}
+
+export function formatLocalDateTime(
+  iso: string | null | undefined,
+  timeZone: string,
+  tzLabel?: string
+): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+
+  let safeTz = "Asia/Kolkata";
+  try {
+    new Intl.DateTimeFormat("en-IN", { timeZone });
+    safeTz = timeZone;
+  } catch {
+    safeTz = "Asia/Kolkata";
+  }
+
+  const formatted = new Intl.DateTimeFormat("en-IN", {
+    timeZone: safeTz,
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(d);
+
+  const label =
+    tzLabel ??
+    (safeTz === "Asia/Kolkata"
+      ? "IST"
+      : safeTz === "Asia/Dubai"
+        ? "GST"
+        : safeTz === "Asia/Singapore"
+          ? "SGT"
+          : "");
+
+  return label ? `${formatted} ${label}` : formatted;
+}
+
+export function formatLocalClock(
+  iso: string | Date,
+  timeZone: string,
+  tzLabel?: string
+): string {
+  const d = iso instanceof Date ? iso : new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
+
+  let safeTz = "Asia/Kolkata";
+  try {
+    new Intl.DateTimeFormat("en-IN", { timeZone });
+    safeTz = timeZone;
+  } catch {
+    safeTz = "Asia/Kolkata";
+  }
+
+  const formatted = new Intl.DateTimeFormat("en-IN", {
+    timeZone: safeTz,
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  }).format(d);
+
+  const label =
+    tzLabel ??
+    (safeTz === "Asia/Kolkata"
+      ? "IST"
+      : safeTz === "Asia/Dubai"
+        ? "GST"
+        : safeTz === "Asia/Singapore"
+          ? "SGT"
+          : "");
+
+  return label ? `${formatted} ${label}` : formatted;
+}
+
+export function rankRoutesForCountry<
+  T extends { origin: string; destination: string },
+>(routes: T[], country: string): T[] {
+  const code = (country || "IN").trim().toUpperCase();
+
+  const score = (route: T): number => {
+    const orig = route.origin.trim().toUpperCase();
+    const dest = route.destination.trim().toUpperCase();
+    if (code === "AE") {
+      return UAE_HUBS.has(orig) || UAE_HUBS.has(dest) ? 0 : 1;
+    }
+    if (code === "SG") {
+      return SG_HUBS.has(orig) || SG_HUBS.has(dest) ? 0 : 1;
+    }
+    if (code === "IN") {
+      const bothDomestic =
+        DOMESTIC_INDIA_HUBS.has(orig) && DOMESTIC_INDIA_HUBS.has(dest);
+      return bothDomestic ? 0 : 1;
+    }
+    // US, GB, EU, and other international visitors see international corridors first
+    const isInternational =
+      !DOMESTIC_INDIA_HUBS.has(orig) || !DOMESTIC_INDIA_HUBS.has(dest);
+    return isInternational ? 0 : 1;
+  };
+
+  return routes
+    .map((route, idx) => ({ route, idx, rank: score(route) }))
+    .sort((a, b) => (a.rank !== b.rank ? a.rank - b.rank : a.idx - b.idx))
+    .map((item) => item.route);
+}
+
 const INR_FORMATTER = new Intl.NumberFormat("en-IN", {
   style: "currency",
   currency: "INR",

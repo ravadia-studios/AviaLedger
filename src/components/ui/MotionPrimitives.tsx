@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { usePersonalization } from "@/components/providers/PersonalizationProvider";
 
 function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState(false);
@@ -227,7 +228,7 @@ export function SpotlightCard({
 }
 
 /**
- * Snappy 380ms ease-out count-up animation formatted in INR (tabular-nums).
+ * Snappy 380ms ease-out count-up animation formatted in the active display currency (tabular-nums).
  */
 export function AnimatedCurrency({
   value,
@@ -237,6 +238,7 @@ export function AnimatedCurrency({
   className?: string;
 }) {
   const reduced = usePrefersReducedMotion();
+  const { formatFare } = usePersonalization();
   const [display, setDisplay] = useState(value);
   const prevRef = useRef(0);
 
@@ -269,7 +271,7 @@ export function AnimatedCurrency({
 
   return (
     <span className={`tabular-nums ${className}`}>
-      ₹{Math.round(display).toLocaleString("en-IN")}
+      {formatFare(Math.round(display))}
     </span>
   );
 }

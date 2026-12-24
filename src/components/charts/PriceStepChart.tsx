@@ -3,7 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
 import type { AnomalyEvent, PriceInterval, TrackedRoute } from "@/lib/types";
-import { formatCompactInr, formatIstDateTime12h } from "@/lib/format";
+import { usePersonalization } from "@/components/providers/PersonalizationProvider";
+import { convertFromInr } from "@/lib/format";
 
 type TimeframeKey = "7D" | "14D" | "30D" | "ALL";
 
@@ -31,6 +32,8 @@ export function PriceStepChart({
   anomalies,
   referenceNowIso,
 }: PriceStepChartProps) {
+  const { currency, rates, timezoneShort, formatFare, formatDateTime } =
+    usePersonalization();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [timeframe, setTimeframe] = useState<TimeframeKey>("ALL");
 
@@ -64,14 +67,17 @@ export function PriceStepChart({
     }
 
     const isNarrow = el.clientWidth < 460;
+    const stripTz = (val: string) =>
+      timezoneShort ? val.replace(` ${timezoneShort}`, "") : val;
+
     const xLabels = filteredSorted.map((iv) => {
-      const full = formatIstDateTime12h(iv.validFrom).replace(" IST", "");
+      const full = stripTz(formatDateTime(iv.validFrom));
       return isNarrow ? full.split(",")[0] : full;
     });
     const stepValues = filteredSorted.map((iv) => iv.priceInr);
 
     const lastIv = filteredSorted[filteredSorted.length - 1];
-    const nowLabelFull = formatIstDateTime12h(referenceNowIso).replace(" IST", "");
+    const nowLabelFull = stripTz(formatDateTime(referenceNowIso));
     xLabels.push(isNarrow ? nowLabelFull.split(",")[0] : nowLabelFull);
     stepValues.push(lastIv.priceInr);
 
@@ -244,11 +250,11 @@ export function PriceStepChart({
           return `
             <div style="min-width:170px">
               <div style="font-size:10px;color:#A89C8E;">
-                ${formatIstDateTime12h(iv.validFrom)}
+                ${formatDateTime(iv.validFrom)}
               </div>
               <div style="margin-top:4px;display:flex;align-items:baseline;justify-content:space-between;gap:12px;">
                 <span style="font-size:16px;font-weight:600;color:#F6F1E9;font-variant-numeric:tabular-nums;">
-                  ${formatCompactInr(iv.priceInr)}
+                  ${formatFare(iv.priceInr)}
                 </span>
                 <span style="font-size:11px;font-weight:500;color:${pctColor};">
                   ${pctSign}${pctVsAvg.toFixed(0)}% vs avg
@@ -292,7 +298,17 @@ export function PriceStepChart({
           color: "#74685C",
           fontSize: 10,
           margin: 12,
-          formatter: (val: number) => `₹${val.toLocaleString("en-IN")}`,
+          formatter: (val: number) => {
+            if (currency === "INR") {
+              return `₹${Math.round(val).toLocaleString("en-IN")}`;
+            }
+            const c = convertFromInr(val, currency, rates);
+            if (currency === "AED") return `AED ${c.toLocaleString("en-US")}`;
+            if (currency === "SGD") return `S$${c.toLocaleString("en-US")}`;
+            if (currency === "GBP") return `£${c.toLocaleString("en-US")}`;
+            if (currency === "EUR") return `€${c.toLocaleString("en-US")}`;
+            return `$${c.toLocaleString("en-US")}`;
+          },
         },
       },
       series: [
@@ -368,7 +384,17 @@ export function PriceStepChart({
       observer.disconnect();
       chart.dispose();
     };
-  }, [route, filteredSorted, anomalies, referenceNowIso]);
+  }, [
+    route,
+    filteredSorted,
+    anomalies,
+    referenceNowIso,
+    currency,
+    rates,
+    timezoneShort,
+    formatFare,
+    formatDateTime,
+  ]);
 
   return (
     <div className="space-y-3">
