@@ -400,12 +400,6 @@ html[data-intro="active"] #al-intro-splash {
   stroke-dashoffset: 100;
 }
 
-#al-intro-splash .al-splash-divider {
-  transform: scaleX(0);
-  transform-origin: center;
-  opacity: 0;
-}
-
 /* Play timeline strictly after double-rAF sets data-play="1" (zero lost frames) */
 html[data-intro="active"] #al-intro-splash[data-play="1"] {
   animation: alSplashExit 500ms cubic-bezier(0.22, 1, 0.36, 1) 2380ms forwards;
@@ -444,16 +438,12 @@ html[data-intro="active"] #al-intro-splash[data-play="1"] .al-splash-sheen {
   animation: alSplashSheen 600ms cubic-bezier(0.22, 1, 0.36, 1) 1450ms forwards;
 }
 
-html[data-intro="active"] #al-intro-splash[data-play="1"] .al-splash-divider {
-  animation: alSplashDivider 500ms cubic-bezier(0.22, 1, 0.36, 1) 1350ms forwards;
-}
-
 html[data-intro="active"] #al-intro-splash[data-play="1"] .al-splash-wordmark {
-  animation: alSplashWordmark 500ms cubic-bezier(0.22, 1, 0.36, 1) 1450ms forwards;
+  animation: alSplashWordmark 500ms cubic-bezier(0.22, 1, 0.36, 1) 1280ms forwards;
 }
 
 html[data-intro="active"] #al-intro-splash[data-play="1"] .al-splash-sublabel {
-  animation: alSplashSublabel 400ms cubic-bezier(0.22, 1, 0.36, 1) 1620ms forwards;
+  animation: alSplashSublabel 420ms cubic-bezier(0.22, 1, 0.36, 1) 1460ms forwards;
 }
 
 @keyframes alSplashGlow {
@@ -508,27 +498,14 @@ html[data-intro="active"] #al-intro-splash[data-play="1"] .al-splash-sublabel {
   }
 }
 
-@keyframes alSplashDivider {
-  from {
-    opacity: 0;
-    transform: scaleX(0);
-  }
-  to {
-    opacity: 1;
-    transform: scaleX(1);
-  }
-}
-
 @keyframes alSplashWordmark {
   from {
     opacity: 0;
     transform: translate3d(0, 10px, 0);
-    letter-spacing: 0.42em;
   }
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
-    letter-spacing: 0.3em;
   }
 }
 

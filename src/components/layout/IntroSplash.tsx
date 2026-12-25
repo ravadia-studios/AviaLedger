@@ -100,8 +100,8 @@ export function IntroSplash() {
       />
 
       <div className="relative flex flex-col items-center">
-        {/* Larger hero logo stage: 112x112 mobile / 144x144 desktop */}
-        <div className="al-splash-stage relative h-28 w-28 sm:h-36 sm:w-36">
+        {/* Balanced hero logo stage: 96x96 mobile / 128x128 desktop */}
+        <div className="al-splash-stage relative h-24 w-24 sm:h-32 sm:w-32">
           <svg
             viewBox="0 0 256 256"
             className="al-splash-svg absolute inset-0 h-full w-full"
@@ -152,17 +152,13 @@ export function IntroSplash() {
           />
         </div>
 
-        {/* Crisp 1px champagne-gold hairline divider */}
-        <div className="al-splash-divider mt-6 mb-5 h-px w-14 bg-[#E6C999]/50" />
-
-        {/* Wordmark settling from 0.42em -> 0.30em tracking */}
-        <div className="al-splash-wordmark font-sans text-[17px] sm:text-[22px] font-medium uppercase text-[#F6F1E9] pl-[0.30em]">
-          AVIALEDGER
+        {/* Exact site brand lockup typography (matches TopNavbar Plus Jakarta Sans) */}
+        <div className="al-splash-wordmark mt-5 sm:mt-6 font-sans text-[28px] sm:text-[38px] font-semibold leading-none tracking-[-0.025em] text-[#F6F1E9]">
+          AviaLedger
         </div>
 
-        {/* Subtle studio sub-label */}
-        <div className="al-splash-sublabel mt-2.5 font-sans text-[10px] sm:text-[11px] font-medium uppercase tracking-[0.26em] text-[#A89C8E] pl-[0.26em]">
-          BY RAVADIA STUDIOS
+        <div className="al-splash-sublabel mt-1.5 sm:mt-2 font-sans text-[13px] sm:text-[15px] font-normal tracking-[0.01em] text-[#A89C8E]">
+          by Ravadia Studios
         </div>
       </div>
     </div>
