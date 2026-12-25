@@ -371,6 +371,96 @@
   background-repeat: no-repeat;
 }
 
+/* First-visit session SVG stroke-draw splash screen (Option A: exact real logo lockup) */
+#al-intro-splash {
+  display: none;
+}
+
+html[data-intro="active"],
+html[data-intro="active"] body {
+  overflow: hidden;
+}
+
+html[data-intro="active"] #al-intro-splash {
+  display: flex;
+  animation: alSplashExit 400ms cubic-bezier(0.22, 1, 0.36, 1) 1280ms forwards;
+}
+
+html[data-intro="active"] .al-splash-stroke-outer {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: alSplashDraw 720ms cubic-bezier(0.22, 1, 0.36, 1) 0ms forwards;
+}
+
+html[data-intro="active"] .al-splash-stroke-inner {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: alSplashDraw 690ms cubic-bezier(0.22, 1, 0.36, 1) 160ms forwards;
+}
+
+html[data-intro="active"] .al-splash-svg {
+  opacity: 1;
+  animation: alSplashFadeOut 380ms cubic-bezier(0.22, 1, 0.36, 1) 720ms forwards;
+}
+
+html[data-intro="active"] .al-splash-logo {
+  opacity: 0;
+  animation: alSplashFadeIn 380ms cubic-bezier(0.22, 1, 0.36, 1) 720ms forwards;
+}
+
+html[data-intro="active"] .al-splash-wordmark {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0);
+  animation: alSplashWordmark 380ms cubic-bezier(0.22, 1, 0.36, 1) 800ms forwards;
+}
+
+@keyframes alSplashDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes alSplashFadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes alSplashFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes alSplashWordmark {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes alSplashExit {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0);
+    pointer-events: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .anim-rise,
   .anim-rise-hero,

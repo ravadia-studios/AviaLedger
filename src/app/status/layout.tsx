@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { SITE_NAME } from "@/lib/site";
 
 const STATUS_DESC =
-  "Live system health, tracked routes, saved price checks, and recent automated check updates for AviaLedger.";
+  "Live operational status for automatic flight fare checks, price history charts, and email alerts on AviaLedger.";
 
 export const metadata: Metadata = {
   title: "System Status & Live Updates",

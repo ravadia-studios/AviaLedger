@@ -55,18 +55,9 @@ export async function GET(request: NextRequest) {
     await ensureDatabaseReady();
     await sql`SELECT 1 AS ok`;
 
-    const [
-      routesCountRows,
-      intervalsCountRows,
-      pollsCountRows,
-      alertsCountRows,
-      subsCountRows,
-    ] = await Promise.all([
-      sql`SELECT COUNT(*)::int AS count FROM tracked_routes`,
+    const [intervalsCountRows, pollsCountRows] = await Promise.all([
       sql`SELECT COUNT(*)::int AS count FROM price_intervals`,
       sql`SELECT COUNT(*)::int AS count FROM poll_runs`,
-      sql`SELECT COUNT(*)::int AS count FROM price_alert_logs WHERE status = 'sent'`,
-      sql`SELECT COUNT(*)::int AS count FROM route_alert_subscriptions WHERE is_active = TRUE`,
     ]);
 
     const payload: Record<string, unknown> = {
@@ -74,11 +65,8 @@ export async function GET(request: NextRequest) {
       database: "neon",
       brevoVerificationReady: isBrevoConfigured(),
       counts: {
-        trackedRoutes: Number(routesCountRows[0]?.count ?? 0),
         priceIntervals: Number(intervalsCountRows[0]?.count ?? 0),
         pollRuns: Number(pollsCountRows[0]?.count ?? 0),
-        alertsSent: Number(alertsCountRows[0]?.count ?? 0),
-        activeSubscriptions: Number(subsCountRows[0]?.count ?? 0),
       },
     };
 

@@ -52,11 +52,8 @@ interface HealthRecentPoll {
 interface HealthSummaryResponse {
   ok: boolean;
   counts?: {
-    trackedRoutes: number;
     priceIntervals: number;
     pollRuns: number;
-    alertsSent?: number;
-    activeSubscriptions?: number;
   };
   recentPolls?: HealthRecentPoll[];
 }

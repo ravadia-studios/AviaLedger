@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
 import "@/app/globals.css";
 import { AppShell } from "@/components/layout/AppShell";
+import { IntroSplash } from "@/components/layout/IntroSplash";
 import {
   PUBLISHER_NAME,
   SITE_DESCRIPTION,
@@ -122,6 +123,22 @@ const jsonLd = {
   ],
 };
 
+const introGateScript = `
+(function() {
+  try {
+    var force = new URLSearchParams(window.location.search).get("intro") === "1";
+    var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced && !force) return;
+    var hasCookie = /(?:^|;\\s*)al_intro_seen=1(?:;|$)/.test(document.cookie || "");
+    var hasSession = false;
+    try { hasSession = window.sessionStorage.getItem("al_intro_seen") === "1"; } catch (e) {}
+    if (force || (!hasCookie && !hasSession)) {
+      document.documentElement.dataset.intro = "active";
+    }
+  } catch (e) {}
+})();
+`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -130,13 +147,18 @@ export default function RootLayout({
   return (
     <html
       lang="en"
+      suppressHydrationWarning
       className={`dark scroll-smooth ${playfairDisplay.variable} ${plusJakartaSans.variable}`}
     >
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: introGateScript }} />
+      </head>
       <body className="font-sans antialiased bg-[#0D0A08] text-[#F6F1E9] selection:bg-[#D4AE6A]/30 selection:text-[#F6F1E9]">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
+        <IntroSplash />
         <AppShell>{children}</AppShell>
       </body>
     </html>
