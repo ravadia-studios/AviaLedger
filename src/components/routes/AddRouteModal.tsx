@@ -2,12 +2,13 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Calendar, PlaneTakeoff, X } from "lucide-react";
+import { PlaneTakeoff, X } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
 import { usePersonalization } from "@/components/providers/PersonalizationProvider";
 import { getSuggestedRouteForCountry } from "@/lib/geo";
 import { getDefaultTrackingDateIso } from "@/lib/regions";
 import { AirportCombobox } from "@/components/ui/AirportCombobox";
+import { DatePicker } from "@/components/ui/DatePicker";
 import { addRouteSchema } from "@/lib/validation/routeSchema";
 import type { StopsBucket } from "@/lib/types";
 
@@ -21,7 +22,8 @@ export function AddRouteModal({
   prefillDestination?: string;
 } = {}) {
   const router = useRouter();
-  const { isAddModalOpen, addModalPrefill, closeAddModal, addRoute } = useRoutes();
+  const { routes, isAddModalOpen, addModalPrefill, closeAddModal, addRoute } =
+    useRoutes();
   const { country, regionKey, isConvertedCurrency, formatFare, addWatched, setPersonalTarget } =
     usePersonalization();
 
@@ -179,29 +181,21 @@ export function AddRouteModal({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="route-date"
-                className="block text-[11px] font-medium text-[#A89C8E] leading-none"
-              >
-                Departure Date
-              </label>
-              <div className="relative">
-                <input
-                  id="route-date"
-                  type="date"
-                  value={departDate}
-                  onChange={(e) => setDepartDate(e.target.value)}
-                  className="glass-input block w-full h-10 rounded-lg pl-3 pr-10 font-mono text-xs leading-normal"
-                />
-                <Calendar className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#E6C999]/85" />
-              </div>
-              {errors.departDate && (
-                <p className="text-[11px] text-[#F07167]">
-                  {errors.departDate}
-                </p>
-              )}
-            </div>
+            <DatePicker
+              id="route-date"
+              label="Departure Date"
+              value={departDate}
+              onChange={(val) => setDepartDate(val)}
+              placeholder="Select date"
+              highlightedDates={routes
+                .filter(
+                  (r) =>
+                    r.origin === origin.trim().toUpperCase() &&
+                    r.destination === destination.trim().toUpperCase()
+                )
+                .map((r) => r.departDate.slice(0, 10))}
+              error={errors.departDate}
+            />
 
             <div className="space-y-1.5">
               <span className="block text-[11px] font-medium text-[#A89C8E] leading-none">
@@ -210,7 +204,7 @@ export function AddRouteModal({
               <div
                 role="radiogroup"
                 aria-label="Stops Filter"
-                className="grid grid-cols-3 gap-1 h-10 rounded-lg border border-[#E8D6B3]/[0.13] bg-[#120D0A] p-1"
+                className="grid grid-cols-3 gap-1 h-[46px] rounded-xl border border-[#E6C999]/[0.18] bg-[#120D0A] p-1"
               >
                 {(
                   [

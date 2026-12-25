@@ -10,7 +10,6 @@ import {
   ArrowUp,
   Bell,
   Bookmark,
-  Calendar,
   Check,
   Loader2,
   Plane,
@@ -32,6 +31,7 @@ import {
   TiltGlassCard,
 } from "@/components/ui/MotionPrimitives";
 import { AirportCombobox } from "@/components/ui/AirportCombobox";
+import { DatePicker } from "@/components/ui/DatePicker";
 import { getAirportCityName, resolveAirportCode } from "@/lib/airports";
 import { getDefaultTrackingDateIso } from "@/lib/regions";
 import {
@@ -408,6 +408,16 @@ export function HomePageClient() {
   const [quickDate, setQuickDate] = useState("");
   const [quickError, setQuickError] = useState<string | null>(null);
   const quickTouchedRef = React.useRef(false);
+
+  const heroTrackedDates = useMemo(() => {
+    const o = quickOrigin.trim().toUpperCase();
+    const d = quickDest.trim().toUpperCase();
+    if (!o || !d) return [];
+    return routes
+      .filter((r) => r.origin === o && r.destination === d)
+      .map((r) => r.departDate.slice(0, 10))
+      .sort();
+  }, [routes, quickOrigin, quickDest]);
 
   const [flightCode, setFlightCode] = useState("");
   const [lookupLoading, setLookupLoading] = useState(false);
@@ -1237,28 +1247,20 @@ export function HomePageClient() {
                 compact
               />
 
-              <div className="w-full">
-                <label
-                  htmlFor="hero-date"
-                  className="block text-[11px] font-medium text-[#A89C8E] mb-1.5 leading-none"
-                >
-                  Departure (Optional)
-                </label>
-                <div className="relative">
-                  <input
-                    id="hero-date"
-                    type="date"
-                    value={quickDate}
-                    onChange={(e) => setQuickDate(e.target.value)}
-                    className="w-full h-11 rounded-xl border border-[#E6C999]/[0.18] bg-[#15100C] pl-3 pr-9 text-xs font-medium text-[#F6F1E9] focus:border-[#E6C999]/55 focus:outline-none focus:ring-2 focus:ring-[#E6C999]/18 transition-colors"
-                  />
-                  <Calendar className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#E6C999]/80" />
-                </div>
-              </div>
+              <DatePicker
+                id="hero-date"
+                label="Departure (Optional)"
+                value={quickDate}
+                onChange={(val) => setQuickDate(val)}
+                optional
+                placeholder="Any date"
+                highlightedDates={heroTrackedDates}
+                align="right"
+              />
 
               <button
                 type="submit"
-                className="btn-champagne inline-flex h-11 w-full lg:w-auto items-center justify-center gap-2 rounded-xl px-5 text-xs sm:text-[13px] font-semibold whitespace-nowrap shrink-0"
+                className="btn-champagne inline-flex h-[46px] w-full lg:w-auto items-center justify-center gap-2 rounded-xl px-5 text-xs sm:text-[13px] font-semibold whitespace-nowrap shrink-0"
               >
                 <Search className="h-3.5 w-3.5 stroke-[2.4]" />
                 <span>Search &amp; Track</span>
