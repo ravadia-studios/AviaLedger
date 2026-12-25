@@ -151,6 +151,7 @@ export default function RootLayout({
       className={`dark scroll-smooth ${playfairDisplay.variable} ${plusJakartaSans.variable}`}
     >
       <head>
+        <link rel="preload" as="image" href="/images/avialedger-logo.png" />
         <script dangerouslySetInnerHTML={{ __html: introGateScript }} />
       </head>
       <body className="font-sans antialiased bg-[#0D0A08] text-[#F6F1E9] selection:bg-[#D4AE6A]/30 selection:text-[#F6F1E9]">
