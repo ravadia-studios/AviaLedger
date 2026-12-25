@@ -3,10 +3,10 @@ import { SITE_NAME } from "@/lib/site";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: `${SITE_NAME} — Luxury Flight Fare Tracker`,
+    name: `${SITE_NAME} | Flight Fare Tracker`,
     short_name: SITE_NAME,
     description:
-      "Automated flight fare history, global corridor tracking, and verified email price-drop alerts by Ravadia Studios.",
+      "Flight price history, global route tracking, and verified email price-drop alerts by Ravadia Studios.",
     start_url: "/",
     display: "standalone",
     background_color: "#0D0A08",

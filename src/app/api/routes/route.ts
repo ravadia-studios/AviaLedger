@@ -34,10 +34,8 @@ function getClientIp(request: Request): string {
   return realIp || "unknown";
 }
 
-function sanitizeError(err: unknown): string {
-  const message =
-    err instanceof Error ? err.message : "Database request failed";
-  return message.replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted-db-url]");
+function sanitizeError(_err: unknown): string {
+  return "Database request failed";
 }
 
 function toIsoOrNull(value: unknown): string | null {

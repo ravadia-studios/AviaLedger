@@ -288,7 +288,7 @@ export function RouteArcNetwork({
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#E6C999]">
-                Corridor Network
+                Flight Network
               </div>
               <div className="inline-flex items-center gap-0.5 rounded-full bg-[#19130E] border border-[#E8D6B3]/[0.12] p-0.5">
                 <button
@@ -319,12 +319,12 @@ export function RouteArcNetwork({
             <h2 className="font-editorial text-3xl sm:text-4xl font-semibold text-[#F6F1E9] leading-tight">
               {networkMode === "region"
                 ? regionProfile.networkTitle
-                : "Global Live Polled Network"}
+                : "Global Live Flight Network"}
             </h2>
             <p className="text-sm text-[#A89C8E] leading-relaxed">
               {networkMode === "region"
                 ? regionProfile.networkSubtitle
-                : `Inspect every route currently polled live, converted to ${currency}.`}
+                : `View every route checked live, converted to ${currency}.`}
             </p>
           </div>
 
@@ -427,8 +427,8 @@ export function RouteArcNetwork({
             role="img"
             aria-label={
               networkMode === "region"
-                ? `${regionProfile.regionLabel} flight corridor network map`
-                : "Global live flight corridor network map"
+                ? `${regionProfile.regionLabel} flight network map`
+                : "Global live flight network map"
             }
           >
             <defs>
@@ -606,7 +606,7 @@ export function RouteArcNetwork({
               {liveInViewCount > 0 && (
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#F3E1BF]" />
-                  Live polled
+                  Live checked
                 </span>
               )}
               {readyInViewCount > 0 && (

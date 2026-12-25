@@ -23,7 +23,7 @@ export const metadata: Metadata = {
         url: "/opengraph-image",
         width: 1200,
         height: 630,
-        alt: "AviaLedger — Live Flight Fare History & Price Drop Alerts",
+        alt: "AviaLedger: Live Flight Fare History and Price Drop Alerts",
       },
     ],
   },
@@ -119,12 +119,12 @@ export default function DisclaimerPage() {
 
         <section className="space-y-2.5">
           <h2 className="font-editorial text-2xl font-semibold text-[#F6F1E9]">
-            4. Ready-to-Track Regional Corridors
+            4. Ready-to-Track Regional Routes
           </h2>
           <p className="text-[#A89C8E]">
-            Corridors marked &ldquo;Ready to Track&rdquo; do not yet have live
-            polled fare history in our database. We never display fabricated or
-            placeholder prices for unpolled routes; historical data begins only
+            Routes marked &ldquo;Ready to Track&rdquo; do not yet have live
+            checked fare history in our database. We never display fabricated or
+            placeholder prices for unchecked routes. Historical data begins only
             after tracking is activated and the next scheduled check completes.
           </p>
         </section>

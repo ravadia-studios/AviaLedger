@@ -4,7 +4,7 @@ import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { CONTACT_EMAIL, PUBLISHER_NAME, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const DESC =
-  "Privacy Policy and Data Notice for AviaLedger by Ravadia Studios — what data we collect, third-party processors, cookies, retention, and DPDP/GDPR rights.";
+  "Privacy Policy and Data Notice for AviaLedger by Ravadia Studios: what data we collect, third-party services, cookies, retention, and DPDP/GDPR rights.";
 
 export const metadata: Metadata = {
   title: "Privacy Policy & Data Notice",
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
         url: "/opengraph-image",
         width: 1200,
         height: 630,
-        alt: "AviaLedger — Live Flight Fare History & Price Drop Alerts",
+        alt: "AviaLedger: Live Flight Fare History and Price Drop Alerts",
       },
     ],
   },
@@ -84,7 +84,7 @@ export default function PrivacyPolicyPage() {
           </h2>
           <p>
             {SITE_NAME} is designed to work with minimal personal data. You can
-            browse flight fare histories, regional corridors, and price drops
+            browse flight price histories, regional routes, and price drops
             without creating an account or signing in.
           </p>
         </section>
@@ -139,7 +139,7 @@ export default function PrivacyPolicyPage() {
                 x-vercel-ip-timezone
               </code>{" "}
               are read strictly in memory per request to show your local
-              corridors, currency, and time. They are never logged or stored.
+              routes, currency, and time. They are never logged or stored.
             </li>
           </ul>
         </section>
@@ -193,7 +193,7 @@ export default function PrivacyPolicyPage() {
                   <td className="py-2.5 px-4">Alert email address only</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 font-medium text-[#F6F1E9]">SerpApi / Google Flights</td>
+                  <td className="py-2.5 px-4 font-medium text-[#F6F1E9]">Public flight fare listings</td>
                   <td className="py-2.5 px-4">Periodic public airfare snapshots</td>
                   <td className="py-2.5 px-4">None (zero user data sent)</td>
                 </tr>
@@ -232,9 +232,9 @@ export default function PrivacyPolicyPage() {
             6. Your Rights (India DPDP Act &amp; GDPR)
           </h2>
           <p className="text-[#A89C8E]">
-            Depending on where you live — including under India&apos;s Digital
+            Depending on where you live, including under India&apos;s Digital
             Personal Data Protection Act, 2023 (and DPDP Rules, 2025) and the EU
-            GDPR — you have the right to request access to, correction of, or
+            GDPR, you have the right to request access to, correction of, or
             erasure of your personal data, withdraw consent at any time,
             designate a nominee (DPDP), and raise a privacy grievance.
           </p>

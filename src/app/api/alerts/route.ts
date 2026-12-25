@@ -5,20 +5,8 @@ import { buildRouteSlug } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
-function sanitizeError(err: unknown): string {
-  const message =
-    err instanceof Error ? err.message : "Database request failed";
-  return message.replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted-db-url]");
-}
-
-function maskEmail(raw: unknown): string | null {
-  if (raw === null || raw === undefined) return null;
-  const email = String(raw).trim();
-  if (!email) return null;
-  const atIdx = email.indexOf("@");
-  if (atIdx <= 0) return "***";
-  const domain = email.slice(atIdx + 1);
-  return `${email.slice(0, 1)}***@${domain}`;
+function sanitizeError(_err: unknown): string {
+  return "Database request failed";
 }
 
 function toDateOnly(value: unknown): string | null {
@@ -96,8 +84,8 @@ export async function GET() {
         priceInr: toNumberOrNull(row.price_inr),
         previousPriceInr: toNumberOrNull(row.previous_price_inr),
         targetPriceInr: toNumberOrNull(row.target_price_inr),
-        channel: String(row.channel ?? "brevo_email"),
-        recipientEmail: maskEmail(row.recipient_email),
+        channel: "email",
+        recipientEmail: null,
         status: String(row.status ?? ""),
         sentAt: toIsoString(row.sent_at),
       };

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { SITE_NAME } from "@/lib/site";
 
 const EVENTS_DESC =
-  "Live chronological feed of flight price drops, unusual airfare deals, and fare changes spotted across tracked corridors.";
+  "Live feed of flight price drops, unusual deals, and fare changes spotted across tracked routes.";
 
 export const metadata: Metadata = {
   title: "Live Flight Price Drops & Fare Deals",

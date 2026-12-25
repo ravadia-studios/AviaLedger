@@ -29,7 +29,7 @@ const googleVerification =
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "AviaLedger — Flight Fare Tracker, Price History & Drop Alerts",
+    default: "AviaLedger | Flight Fare Tracker, Price History & Drop Alerts",
     template: "%s | AviaLedger",
   },
   description: SITE_DESCRIPTION,
@@ -57,7 +57,7 @@ export const metadata: Metadata = {
   },
   verification: googleVerification ? { google: googleVerification } : undefined,
   openGraph: {
-    title: "AviaLedger — Flight Fare Tracker, Price History & Drop Alerts",
+    title: "AviaLedger | Flight Fare Tracker, Price History & Drop Alerts",
     description: SITE_DESCRIPTION,
     url: SITE_URL,
     siteName: SITE_NAME,
@@ -67,13 +67,13 @@ export const metadata: Metadata = {
         url: "/opengraph-image",
         width: 1200,
         height: 630,
-        alt: "AviaLedger — Live Flight Fare History & Price Drop Alerts",
+        alt: "AviaLedger: Live Flight Fare History and Price Drop Alerts",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "AviaLedger — Flight Fare Tracker, Price History & Drop Alerts",
+    title: "AviaLedger | Flight Fare Tracker, Price History & Drop Alerts",
     description: SITE_DESCRIPTION,
     images: ["/twitter-image"],
   },

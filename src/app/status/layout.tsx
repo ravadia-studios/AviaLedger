@@ -2,16 +2,16 @@ import type { Metadata } from "next";
 import { SITE_NAME } from "@/lib/site";
 
 const STATUS_DESC =
-  "Live system health, tracked corridor count, fare snapshot volume, and recent automated price check telemetry for AviaLedger.";
+  "Live system health, tracked routes, saved price checks, and recent automated check updates for AviaLedger.";
 
 export const metadata: Metadata = {
-  title: "System Status & Fare Poller Telemetry",
+  title: "System Status & Live Updates",
   description: STATUS_DESC,
   alternates: {
     canonical: "/status",
   },
   openGraph: {
-    title: "System Status & Fare Poller Telemetry | AviaLedger",
+    title: "System Status & Live Updates | AviaLedger",
     description: STATUS_DESC,
     url: "/status",
     siteName: SITE_NAME,
@@ -19,7 +19,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "System Status & Fare Poller Telemetry | AviaLedger",
+    title: "System Status & Live Updates | AviaLedger",
     description: STATUS_DESC,
   },
 };

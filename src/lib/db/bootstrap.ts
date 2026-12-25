@@ -58,11 +58,11 @@ function toIsoString(value: unknown): string {
 function normalizeSourceLayer(raw: unknown): SourceLayer {
   const trimmed = String(raw ?? "").trim();
   if (!trimmed) return "SLOT5_BACKFILL";
-  const upper = trimmed.toUpperCase();
-  if (upper === "GOOGLE_FLIGHTS_WEB") return "GOOGLE_FLIGHTS_WEB";
-  if (upper === "GRPC_BATCH") return "GRPC_BATCH";
-  if (upper === "SLOT5_BACKFILL") return "SLOT5_BACKFILL";
-  return trimmed;
+  const lower = trimmed.toLowerCase();
+  if (lower.includes("seed") || lower.includes("backfill")) {
+    return "SLOT5_BACKFILL";
+  }
+  return "GOOGLE_FLIGHTS_WEB";
 }
 
 function normalizePollStatus(raw: unknown): PollStatus {

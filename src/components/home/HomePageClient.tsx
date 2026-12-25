@@ -1109,7 +1109,7 @@ export function HomePageClient() {
                       Ready for Live Tracking
                     </div>
                     <p className="text-xs leading-relaxed text-[#A89C8E]">
-                      Activate 1-click monitoring — live fare history in{" "}
+                      Start live tracking. Live price history in{" "}
                       {currency} begins on the next scheduled check. Zero
                       fabricated prices or estimates shown.
                     </p>
@@ -2289,7 +2289,7 @@ export function HomePageClient() {
               Never miss a drop on your next flight.
             </h2>
             <p className="text-sm text-[#D8CFC2]">
-              Pick any route and date — AviaLedger tracks fares automatically and
+              Pick any route and date. AviaLedger checks fares automatically and
               emails you the moment a real deal appears.
             </p>
             <div className="pt-1">

@@ -1,20 +1,20 @@
 # AviaLedger by Ravadia Studios
 
-> Automated flight fare history tracker, global regional corridor monitor, and verified email price-drop alert platform.
+> Flight fare tracker with price history charts, global route monitoring, and verified email price-drop alerts.
 
-AviaLedger tracks public airfare snapshots on selected routes over time, visualizes step-chart price histories against typical fare ranges, converts display fares into local currencies (`INR`, `USD`, `GBP`, `EUR`, `AED`, `SGD`) with local timezone formatting, and sends double opt-in email price-drop alerts with one-click unsubscribe.
+AviaLedger checks public airfares on selected routes over time, shows step-chart price histories against typical fare ranges, converts display prices into local currencies (`INR`, `USD`, `GBP`, `EUR`, `AED`, `SGD`) with local timezone formatting, and sends double opt-in email price-drop alerts with one-click unsubscribe.
 
 ## Key Public Pages
 
-- [Home / Route Dashboard](https://avialedger.vercel.app/): Interactive regional corridor map, featured fare card, personal zero-login watchlist (`?watch=` shareable links), and flight number lookup.
+- [Home / Route Dashboard](https://avialedger.vercel.app/): Interactive global flight map, featured fare card, personal zero-login watchlist (`?watch=` shareable links), and flight number lookup.
 - [Price Drops & Fare Deals](https://avialedger.vercel.app/events): Chronological feed of detected fare drops, unusual deals, and price increases.
-- [System Status](https://avialedger.vercel.app/status): Live overview of tracked routes, fare snapshots, and recent automated checks.
+- [System Status](https://avialedger.vercel.app/status): Live overview of tracked routes, saved price checks, and recent automatic checks.
 - [Privacy Policy](https://avialedger.vercel.app/privacy): Data collection, storage, third-party processors, cookies, and DPDP/GDPR rights.
 - [Terms of Service](https://avialedger.vercel.app/terms): Informational utility terms, non-agency notice, and acceptable use.
-- [Fare Data & Currency Disclaimer](https://avialedger.vercel.app/disclaimer): Non-affiliation notice, periodic polling caveat, and indicative FX conversion note.
+- [Fare Data & Currency Disclaimer](https://avialedger.vercel.app/disclaimer): Non-affiliation notice, periodic check caveat, and indicative currency conversion note.
 
 ## Important Notes
 
-- AviaLedger is an independent informational utility by Ravadia Studios and is not a travel agency, OTA, or airline.
-- Underlying fare checks run periodically in INR from public flight listings; displayed prices and converted currencies are indicative and may change at airline checkout.
+- AviaLedger is an independent informational tool by Ravadia Studios and is not a travel agency, OTA, or airline.
+- Underlying fare checks run periodically in INR from public flight listings. Displayed prices and converted currencies are indicative and may change at airline checkout.
 - Individual route history pages are dynamically listed in [sitemap.xml](https://avialedger.vercel.app/sitemap.xml).

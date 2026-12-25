@@ -75,7 +75,7 @@ export const REGION_PROFILES: Record<RegionKey, RegionAviationProfile> = {
     regionLabel: "United States",
     networkTitle: "North America & Transatlantic Network",
     networkSubtitle:
-      "Flagship US transcontinental and London corridors — click any dashed arc to activate live monitoring.",
+      "Flagship US transcontinental and London routes. Click any dashed line to start live tracking.",
     hubs: [
       { code: "SFO", x: 78, y: 158, labelPos: "top" },
       { code: "LAX", x: 118, y: 236, labelPos: "bottom" },
@@ -103,7 +103,7 @@ export const REGION_PROFILES: Record<RegionKey, RegionAviationProfile> = {
     regionLabel: "United Kingdom",
     networkTitle: "UK & Atlantic Hub Network",
     networkSubtitle:
-      "Key Heathrow, regional UK, transatlantic, and Gulf corridors ready for automated tracking.",
+      "Key Heathrow, regional UK, transatlantic, and Gulf routes ready for automatic tracking.",
     hubs: [
       { code: "JFK", x: 92, y: 162, labelPos: "bottom" },
       { code: "EDI", x: 266, y: 82, labelPos: "top" },
@@ -131,7 +131,7 @@ export const REGION_PROFILES: Record<RegionKey, RegionAviationProfile> = {
     regionLabel: "Europe",
     networkTitle: "European & Long-Haul Network",
     networkSubtitle:
-      "Core continental gateways and transatlantic routes — activate live monitoring in one click.",
+      "Core continental gateways and transatlantic routes. Start live tracking in one click.",
     hubs: [
       { code: "JFK", x: 92, y: 158, labelPos: "bottom" },
       { code: "LHR", x: 246, y: 126, labelPos: "top" },
@@ -159,7 +159,7 @@ export const REGION_PROFILES: Record<RegionKey, RegionAviationProfile> = {
     regionLabel: "UAE",
     networkTitle: "Gulf & Global Transit Network",
     networkSubtitle:
-      "Live Gulf corridors paired with flagship London and Singapore transit routes.",
+      "Live Gulf routes paired with flagship London and Singapore transit flights.",
     hubs: [
       { code: "LHR", x: 84, y: 108, labelPos: "top" },
       { code: "AUH", x: 246, y: 214, labelPos: "bottom" },
@@ -187,7 +187,7 @@ export const REGION_PROFILES: Record<RegionKey, RegionAviationProfile> = {
     regionLabel: "Singapore",
     networkTitle: "Asia-Pacific Hub Network",
     networkSubtitle:
-      "Changi regional and long-haul corridors connecting South Asia, East Asia, Oceania, and London.",
+      "Changi regional and long-haul routes connecting South Asia, East Asia, Oceania, and London.",
     hubs: [
       { code: "LHR", x: 82, y: 98, labelPos: "top" },
       { code: "DEL", x: 204, y: 126, labelPos: "top" },

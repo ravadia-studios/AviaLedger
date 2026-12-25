@@ -302,22 +302,12 @@ export function formatSourceLayerBadge(
   sourceLayer: string | null | undefined
 ): string {
   if (!sourceLayer) return "—";
-  const raw = String(sourceLayer).trim();
+  const raw = String(sourceLayer).trim().toLowerCase();
   if (!raw) return "—";
-  switch (raw) {
-    case "serpapi_gf":
-      return "SerpApi";
-    case "playwright_gf":
-      return "Playwright";
-    case "google_flights_ssr":
-      return "SSR";
-    case "GOOGLE_FLIGHTS_WEB":
-      return "Web";
-    case "SLOT5_BACKFILL":
-      return "Backfill";
-    default:
-      return raw;
+  if (raw.includes("seed") || raw.includes("backfill")) {
+    return "Baseline";
   }
+  return "Automatic check";
 }
 
 export interface PriceVerdict {
@@ -335,14 +325,14 @@ export function computePriceVerdict(
     return {
       label: "Good Deal",
       tone: "emerald",
-      advice: "Below typical range — good time to book",
+      advice: "Below typical range, good time to book",
     };
   }
   if (typicalHighInr > 0 && currentPriceInr > typicalHighInr) {
     return {
       label: "Price High",
       tone: "rose",
-      advice: "Above average — set an alert to wait for a drop",
+      advice: "Above average. Set an alert to wait for a drop",
     };
   }
   return {

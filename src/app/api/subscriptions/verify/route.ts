@@ -5,6 +5,15 @@ import { buildRouteSlug } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function renderHtml(
   title: string,
   heading: string,
@@ -12,12 +21,17 @@ function renderHtml(
   ctaHref: string,
   ctaLabel: string
 ): string {
+  const safeTitle = escapeHtml(title);
+  const safeHeading = escapeHtml(heading);
+  const safeMessage = escapeHtml(message);
+  const safeHref = escapeHtml(ctaHref);
+  const safeLabel = escapeHtml(ctaLabel);
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>${title}</title>
+  <title>${safeTitle}</title>
 </head>
 <body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0D0A08;color:#F6F1E9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:24px;">
   <main style="max-width:460px;width:100%;background:#15100C;border:1px solid rgba(232,214,179,0.16);border-radius:16px;padding:30px;text-align:center;box-shadow:0 24px 64px rgba(0,0,0,0.6);">
@@ -25,9 +39,9 @@ function renderHtml(
       <img src="/images/avialedger-logo.png" alt="AviaLedger" width="28" height="28" style="display:block;object-fit:contain;" />
       <span style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;color:#E6C999;font-weight:600;">AviaLedger</span>
     </div>
-    <h1 style="margin:0 0 10px 0;font-size:21px;line-height:1.3;color:#F6F1E9;">${heading}</h1>
-    <p style="margin:0 0 22px 0;font-size:13px;line-height:1.5;color:#A89C8E;">${message}</p>
-    <a href="${ctaHref}" style="display:inline-block;background:linear-gradient(135deg,#F3E1BF 0%,#D4AE6A 100%);color:#140F0A;text-decoration:none;font-weight:600;font-size:13px;padding:10px 20px;border-radius:9999px;">${ctaLabel}</a>
+    <h1 style="margin:0 0 10px 0;font-size:21px;line-height:1.3;color:#F6F1E9;">${safeHeading}</h1>
+    <p style="margin:0 0 22px 0;font-size:13px;line-height:1.5;color:#A89C8E;">${safeMessage}</p>
+    <a href="${safeHref}" style="display:inline-block;background:linear-gradient(135deg,#F3E1BF 0%,#D4AE6A 100%);color:#140F0A;text-decoration:none;font-weight:600;font-size:13px;padding:10px 20px;border-radius:9999px;">${safeLabel}</a>
   </main>
 </body>
 </html>`;
@@ -55,7 +69,7 @@ export async function GET(request: NextRequest) {
   if (!token || token.length < 20) {
     return htmlResponse(
       renderHtml(
-        "Invalid Confirmation Link — AviaLedger",
+        "Invalid Confirmation Link | AviaLedger",
         "Invalid or expired confirmation link",
         "This confirmation link is missing or invalid. Please submit your email again on AviaLedger.",
         baseAppUrl,
@@ -69,7 +83,7 @@ export async function GET(request: NextRequest) {
   if (!sql) {
     return htmlResponse(
       renderHtml(
-        "Service Unavailable — AviaLedger",
+        "Service Unavailable | AviaLedger",
         "Unable to verify subscription",
         "Database is temporarily unavailable. Please try again later.",
         baseAppUrl,
@@ -104,7 +118,7 @@ export async function GET(request: NextRequest) {
     if (rows.length === 0) {
       return htmlResponse(
         renderHtml(
-          "Invalid Confirmation Link — AviaLedger",
+          "Invalid Confirmation Link | AviaLedger",
           "Invalid or expired confirmation link",
           "This confirmation link has already been used or is no longer valid.",
           baseAppUrl,
@@ -118,7 +132,7 @@ export async function GET(request: NextRequest) {
     if (Boolean(row.is_expired)) {
       return htmlResponse(
         renderHtml(
-          "Link Expired — AviaLedger",
+          "Link Expired | AviaLedger",
           "This confirmation link has expired",
           "This confirmation link has expired. Please submit your email again on AviaLedger.",
           baseAppUrl,
@@ -147,7 +161,7 @@ export async function GET(request: NextRequest) {
     if (updatedRows.length === 0) {
       return htmlResponse(
         renderHtml(
-          "Invalid Confirmation Link — AviaLedger",
+          "Invalid Confirmation Link | AviaLedger",
           "Invalid or expired confirmation link",
           "This confirmation link has already been used or is no longer valid.",
           baseAppUrl,
@@ -173,7 +187,7 @@ export async function GET(request: NextRequest) {
       summaryParts.push(`target ₹${finalTarget.toLocaleString("en-IN")}`);
     }
     if (finalDrop) {
-      summaryParts.push("10%+ drops & new all-time lows");
+      summaryParts.push("10%+ drops and lowest prices");
     }
     const summaryText =
       summaryParts.length > 0
@@ -182,18 +196,18 @@ export async function GET(request: NextRequest) {
 
     return htmlResponse(
       renderHtml(
-        "Subscription Confirmed — AviaLedger",
-        `You're subscribed to ${origin} &rarr; ${destination} fare alerts`,
+        "Subscription Confirmed | AviaLedger",
+        `You are subscribed to ${origin} → ${destination} fare alerts`,
         `${summaryText} Every alert email includes a one-click unsubscribe link.`,
         `${baseAppUrl}/route/${slug}`,
-        "View Route Telemetry"
+        "View Price History"
       ),
       200
     );
   } catch {
     return htmlResponse(
       renderHtml(
-        "Error — AviaLedger",
+        "Error | AviaLedger",
         "Unable to verify subscription",
         "An unexpected error occurred while confirming your subscription.",
         baseAppUrl,

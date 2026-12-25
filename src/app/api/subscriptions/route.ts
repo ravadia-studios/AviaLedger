@@ -8,10 +8,8 @@ export const dynamic = "force-dynamic";
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function sanitizeError(err: unknown): string {
-  const message =
-    err instanceof Error ? err.message : "Database request failed";
-  return message.replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted-db-url]");
+function sanitizeError(_err: unknown): string {
+  return "Database request failed";
 }
 
 function maskEmail(email: string): string {

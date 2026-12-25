@@ -198,7 +198,7 @@ export function TopNavbar({ onOpenPalette }: { onOpenPalette: () => void }) {
 
                   {isConvertedCurrency && (
                     <p className="mt-2.5 pt-2.5 border-t border-[#E8D6B3]/[0.08] text-[10px] leading-snug text-[#74685C]">
-                      Fares polled in INR · converted at{" "}
+                      Fares checked in INR · converted at{" "}
                       {fxSource === "live" ? "live" : "fallback"} indicative
                       rates.
                     </p>
@@ -346,7 +346,7 @@ export function TopNavbar({ onOpenPalette }: { onOpenPalette: () => void }) {
 
             {isConvertedCurrency && (
               <p className="mt-2.5 pt-2.5 border-t border-[#E8D6B3]/[0.08] text-[10px] leading-snug text-[#74685C]">
-                Fares polled in INR · converted at{" "}
+                Fares checked in INR · converted at{" "}
                 {fxSource === "live" ? "live" : "fallback"} indicative rates.
               </p>
             )}

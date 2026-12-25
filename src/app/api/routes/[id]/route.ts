@@ -5,10 +5,8 @@ import { getSql } from "@/lib/db/neon";
 
 export const dynamic = "force-dynamic";
 
-function sanitizeError(err: unknown): string {
-  const message =
-    err instanceof Error ? err.message : "Database update failed";
-  return message.replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted-db-url]");
+function sanitizeError(_err: unknown): string {
+  return "Database update failed";
 }
 
 function isAuthorizedAdmin(request: NextRequest): boolean {

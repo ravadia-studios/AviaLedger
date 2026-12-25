@@ -5,11 +5,26 @@ import { isBrevoConfigured } from "@/lib/email/brevo";
 
 export const dynamic = "force-dynamic";
 
-function sanitizeError(err: unknown): string {
-  const message =
-    err instanceof Error ? err.message : "Database connectivity check failed";
-  // Strip any accidental postgres:// or postgresql:// URI fragments
-  return message.replace(/postgres(?:ql)?:\/\/\S+/gi, "[redacted-db-url]");
+function sanitizeError(_err: unknown): string {
+  return "Database connectivity check failed";
+}
+
+function sanitizeSourceLabel(raw: unknown): string {
+  const s = String(raw ?? "").trim().toLowerCase();
+  if (!s) return "automatic";
+  if (
+    s.includes("serpapi") ||
+    s.includes("playwright") ||
+    s.includes("ssr") ||
+    s.includes("grpc") ||
+    s.includes("google_flights")
+  ) {
+    return "automatic";
+  }
+  if (s.includes("seed") || s.includes("backfill")) {
+    return "baseline";
+  }
+  return "automatic";
 }
 
 function toDateOnly(value: unknown): string {
@@ -116,7 +131,7 @@ export async function GET(request: NextRequest) {
         priceInr: Number(row.price_inr ?? 0),
         airlineCode: String(row.airline_code ?? "").trim().toUpperCase(),
         stops: Number(row.stops ?? 0),
-        sourceLayer: String(row.source_layer ?? ""),
+        sourceLayer: sanitizeSourceLabel(row.source_layer),
         validFrom: toIsoString(row.valid_from),
       }));
     }

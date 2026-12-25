@@ -2,7 +2,7 @@ import { ImageResponse } from "next/og";
 
 export const runtime = "nodejs";
 export const alt =
-  "AviaLedger — Live Flight Fare History & Price Drop Alerts";
+  "AviaLedger: Live Flight Fare History and Price Drop Alerts";
 export const size = {
   width: 1200,
   height: 630,
@@ -158,7 +158,7 @@ export default function OpenGraphImage() {
               maxWidth: "820px",
             }}
           >
-            Live step-chart price history, global corridor tracking, and
+            Live step-chart price history, global flight tracking, and
             instant email drop alerts.
           </div>
         </div>
@@ -191,7 +191,7 @@ export default function OpenGraphImage() {
                 border: "1px solid rgba(232, 214, 179, 0.16)",
               }}
             >
-              Global Corridors
+              Global Routes
             </div>
             <div
               style={{

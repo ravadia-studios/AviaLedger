@@ -97,7 +97,7 @@ function AppFooter() {
             <ul className="space-y-2 text-xs text-[#A89C8E]">
               <li>
                 {isConvertedCurrency
-                  ? `Polled in INR · Shown in ${currency}`
+                  ? `Checked in INR · Shown in ${currency}`
                   : "Fares in INR"}
                 {" · "}Times in {timezoneShort}
               </li>

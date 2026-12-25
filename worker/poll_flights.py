@@ -2047,6 +2047,123 @@ def send_brevo_email(
         return (False, None, _scrub(f"req_error:{type(exc).__name__}"))
 
 
+_EMAIL_CITY_NAMES: dict[str, str] = {
+    "DEL": "New Delhi",
+    "BOM": "Mumbai",
+    "BLR": "Bengaluru",
+    "MAA": "Chennai",
+    "CCU": "Kolkata",
+    "HYD": "Hyderabad",
+    "IXR": "Ranchi",
+    "PNQ": "Pune",
+    "AMD": "Ahmedabad",
+    "GOI": "Goa",
+    "COK": "Kochi",
+    "JAI": "Jaipur",
+    "LKO": "Lucknow",
+    "PAT": "Patna",
+    "DXB": "Dubai",
+    "AUH": "Abu Dhabi",
+    "DOH": "Doha",
+    "SHJ": "Sharjah",
+    "RUH": "Riyadh",
+    "JED": "Jeddah",
+    "SIN": "Singapore",
+    "BKK": "Bangkok",
+    "KUL": "Kuala Lumpur",
+    "HKG": "Hong Kong",
+    "NRT": "Tokyo",
+    "HND": "Tokyo",
+    "SYD": "Sydney",
+    "MEL": "Melbourne",
+    "LHR": "London",
+    "LGW": "London",
+    "MAN": "Manchester",
+    "EDI": "Edinburgh",
+    "CDG": "Paris",
+    "FRA": "Frankfurt",
+    "MUC": "Munich",
+    "AMS": "Amsterdam",
+    "MAD": "Madrid",
+    "BCN": "Barcelona",
+    "FCO": "Rome",
+    "ZRH": "Zurich",
+    "DUB": "Dublin",
+    "JFK": "New York",
+    "EWR": "New York",
+    "LAX": "Los Angeles",
+    "SFO": "San Francisco",
+    "ORD": "Chicago",
+    "MIA": "Miami",
+    "BOS": "Boston",
+    "SEA": "Seattle",
+    "YYZ": "Toronto",
+    "IST": "Istanbul",
+}
+
+_EMAIL_AIRLINE_NAMES: dict[str, str] = {
+    "6E": "IndiGo",
+    "AI": "Air India",
+    "IX": "Air India Express",
+    "QP": "Akasa Air",
+    "SG": "SpiceJet",
+    "UK": "Vistara",
+    "EK": "Emirates",
+    "EY": "Etihad",
+    "QR": "Qatar Airways",
+    "FZ": "flydubai",
+    "SQ": "Singapore Airlines",
+    "BA": "British Airways",
+    "VS": "Virgin Atlantic",
+    "LH": "Lufthansa",
+    "AF": "Air France",
+    "KL": "KLM",
+    "LX": "SWISS",
+    "IB": "Iberia",
+    "AA": "American Airlines",
+    "DL": "Delta",
+    "UA": "United",
+    "CX": "Cathay Pacific",
+    "QF": "Qantas",
+    "NH": "ANA",
+    "JL": "Japan Airlines",
+    "TK": "Turkish Airlines",
+}
+
+
+def _email_city_name(code: str) -> str:
+    c = str(code or "").strip().upper()
+    return _EMAIL_CITY_NAMES.get(c, c)
+
+
+def _email_city_with_code(code: str) -> str:
+    c = str(code or "").strip().upper()
+    city = _EMAIL_CITY_NAMES.get(c)
+    return f"{city} ({c})" if city else c
+
+
+def _format_email_date(depart_str: str) -> str:
+    raw = str(depart_str or "").strip()
+    try:
+        dt = datetime.strptime(raw[:10], "%Y-%m-%d")
+        return f"{dt.day} {dt.strftime('%b %Y')}"
+    except ValueError:
+        return raw
+
+
+def _format_email_flight_label(airline_code: str, flight_numbers: str) -> str:
+    code = str(airline_code or "").strip().upper()
+    flights = str(flight_numbers or "").strip()
+    airline_name = _EMAIL_AIRLINE_NAMES.get(code, "")
+    if airline_name and flights:
+        return f"{airline_name} {flights}"
+    if airline_name:
+        return airline_name
+    if flights:
+        return flights
+    return code
+
+
 def build_alert_email(
     origin: str,
     destination: str,
@@ -2060,80 +2177,101 @@ def build_alert_email(
 ) -> tuple[str, str, str]:
     """Build First Class Lounge HTML and plain-text fare alert email."""
     logo_url = "https://avialedger.vercel.app/images/avialedger-logo.png"
+    privacy_url = "https://avialedger.vercel.app/privacy"
     slug = f"{origin.lower()}-{destination.lower()}-{depart_str}"
     route_url = f"https://avialedger.vercel.app/route/{slug}"
-    stops_label = "Nonstop" if cheapest.stops == 0 else f"{cheapest.stops} stop(s)"
-    label_map = {
-        "target_hit": "Target Fare Hit",
-        "new_all_time_low": "New All-Time Low",
-        "price_drop": "Price Drop (10%+)",
+    stops_label = (
+        "Nonstop"
+        if cheapest.stops == 0
+        else ("1 stop" if cheapest.stops == 1 else f"{cheapest.stops} stops")
+    )
+    badge_map = {
+        "target_hit": "TARGET HIT",
+        "new_all_time_low": "LOWEST PRICE YET",
+        "price_drop": "PRICE DROP",
     }
-    trigger_label = label_map.get(trigger_type, trigger_type)
-    subject = f"AviaLedger {trigger_label}: {origin} -> {destination} INR {cheapest.price_inr:,}"
+    trigger_badge = badge_map.get(trigger_type, "PRICE ALERT")
+
+    origin_city = _email_city_name(origin)
+    dest_city = _email_city_name(destination)
+    origin_title = _email_city_with_code(origin)
+    dest_title = _email_city_with_code(destination)
+    readable_date = _format_email_date(depart_str)
+    flight_label = _format_email_flight_label(
+        cheapest.airline_code, cheapest.flight_numbers
+    )
     ist_str = _format_ist_now()
 
-    delta_line = ""
+    savings = 0
+    pct_rounded = 0
     if previous_price and previous_price > cheapest.price_inr:
         savings = previous_price - cheapest.price_inr
-        pct = (savings / previous_price) * 100.0
-        delta_line = f"-INR {savings:,} (-{pct:.1f}%) vs prior INR {previous_price:,}"
+        pct_rounded = round((savings / previous_price) * 100.0)
+        delta_line = f"Down ₹{savings:,} ({pct_rounded}% off) from ₹{previous_price:,}"
     elif target_price:
-        delta_line = f"Target: INR {target_price:,}"
+        delta_line = f"At or below your target price of ₹{target_price:,}"
+    else:
+        delta_line = "Tracked automatically on AviaLedger"
 
-    safe_origin = html.escape(str(origin), quote=True)
-    safe_dest = html.escape(str(destination), quote=True)
-    safe_depart = html.escape(str(depart_str), quote=True)
-    safe_trigger = html.escape(str(trigger_label), quote=True)
-    safe_airline = html.escape(str(cheapest.airline_code), quote=True)
-    safe_flights = html.escape(str(cheapest.flight_numbers), quote=True)
-    safe_stops = html.escape(str(stops_label), quote=True)
-    safe_delta = html.escape(str(delta_line or f"Source: {source_layer}"), quote=True)
-    safe_source = html.escape(str(source_layer), quote=True)
+    if trigger_type == "new_all_time_low":
+        subject = f"Lowest price yet: {origin_city} to {dest_city} at ₹{cheapest.price_inr:,}"
+    elif savings > 0 and pct_rounded > 0:
+        subject = f"Price drop: {origin_city} to {dest_city} is now ₹{cheapest.price_inr:,} ({pct_rounded}% off)"
+    elif trigger_type == "target_hit":
+        subject = f"Target hit: {origin_city} to {dest_city} is now ₹{cheapest.price_inr:,}"
+    else:
+        subject = f"Price drop: {origin_city} to {dest_city} is now ₹{cheapest.price_inr:,}"
+
+    safe_origin_title = html.escape(origin_title, quote=True)
+    safe_dest_title = html.escape(dest_title, quote=True)
+    safe_date = html.escape(readable_date, quote=True)
+    safe_trigger = html.escape(trigger_badge, quote=True)
+    safe_flight = html.escape(flight_label, quote=True)
+    safe_stops = html.escape(stops_label, quote=True)
+    safe_delta = html.escape(delta_line, quote=True)
     safe_ist = html.escape(str(ist_str), quote=True)
     safe_route_url = html.escape(route_url, quote=True)
     safe_logo_url = html.escape(logo_url, quote=True)
+    safe_privacy_url = html.escape(privacy_url, quote=True)
 
-    unsub_text = (
-        f"\nUnsubscribe from alerts for this route: {unsubscribe_url}\n"
-        if unsubscribe_url
-        else ""
-    )
-    unsub_html = (
-        f'<div style="margin-top:18px;padding-top:14px;border-top:1px solid rgba(232,214,179,0.12);font-size:11px;color:#74685C;">'
-        f'<a href="{html.escape(unsubscribe_url, quote=True)}" style="color:#A89C8E;text-decoration:underline;">'
-        f'Unsubscribe from alerts for this route</a></div>'
-        if unsubscribe_url
-        else ""
-    )
+    manage_url = unsubscribe_url if unsubscribe_url else route_url
+    manage_label = "Unsubscribe" if unsubscribe_url else "Manage alerts"
+    safe_manage_url = html.escape(manage_url, quote=True)
 
     text_content = (
-        f"{trigger_label}\n"
-        f"Route: {origin} -> {destination} ({depart_str})\n"
-        f"Airline: {cheapest.airline_code} ({cheapest.flight_numbers}) | {stops_label}\n"
-        f"New Fare: INR {cheapest.price_inr:,}\n"
+        f"{trigger_badge}\n"
+        f"{origin_title} to {dest_title}\n"
+        f"{readable_date} | {flight_label} | {stops_label}\n"
+        f"Current lowest price: ₹{cheapest.price_inr:,}\n"
         f"{delta_line}\n"
-        f"Source: {source_layer}\n"
-        f"Checked: {ist_str}\n"
-        f"View: {route_url}\n"
-        f"{unsub_text}"
+        f"Checked on {ist_str}\n"
+        f"View Price History: {route_url}\n\n"
+        f"You are getting this email because you set a price alert on AviaLedger.\n"
+        f"{manage_label}: {manage_url}\n"
+        f"Privacy Policy: {privacy_url}\n"
     )
     html_content = f"""
     <div style="background:#0D0A08;color:#F6F1E9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:28px;border-radius:16px;border:1px solid rgba(232,214,179,0.16);max-width:520px;">
-      <div style="display:inline-flex;align-items:center;gap:8px;margin-bottom:14px;">
-        <img src="{safe_logo_url}" alt="AviaLedger" width="28" height="28" style="display:block;object-fit:contain;" />
-        <span style="font-size:11px;text-transform:uppercase;letter-spacing:0.14em;color:#E6C999;font-weight:600;">AVIALEDGER</span>
+      <div style="display:inline-flex;align-items:center;gap:8px;margin-bottom:16px;">
+        <img src="{safe_logo_url}" alt="AviaLedger" width="26" height="26" style="display:block;object-fit:contain;" />
+        <span style="font-size:11px;text-transform:uppercase;letter-spacing:0.14em;color:#E6C999;font-weight:600;">AviaLedger</span>
       </div>
       <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.1em;color:#E6C999;font-weight:600;">{safe_trigger}</div>
-      <h2 style="margin:6px 0 4px 0;font-size:22px;color:#F6F1E9;">{safe_origin} &rarr; {safe_dest}</h2>
-      <div style="font-size:12px;color:#A89C8E;margin-bottom:16px;">Depart {safe_depart} &middot; {safe_airline} ({safe_flights}) &middot; {safe_stops}</div>
+      <h2 style="margin:6px 0 4px 0;font-size:21px;line-height:1.3;color:#F6F1E9;">{safe_origin_title} &rarr; {safe_dest_title}</h2>
+      <div style="font-size:12px;color:#A89C8E;margin-bottom:16px;">{safe_date} &middot; {safe_flight} &middot; {safe_stops}</div>
       <div style="background:#15100C;border:1px solid rgba(232,214,179,0.16);border-radius:12px;padding:16px;margin-bottom:18px;">
-        <div style="font-size:11px;color:#A89C8E;">Current Cheapest Fare</div>
+        <div style="font-size:11px;color:#A89C8E;">Current lowest price</div>
         <div style="font-size:28px;font-weight:700;color:#34D399;margin-top:2px;">&#8377;{cheapest.price_inr:,}</div>
         <div style="font-size:12px;color:#E6C999;margin-top:6px;">{safe_delta}</div>
       </div>
-      <div style="font-size:11px;color:#74685C;margin-bottom:18px;">Source: {safe_source} &middot; {safe_ist}</div>
-      <a href="{safe_route_url}" style="display:inline-block;background:linear-gradient(135deg,#F3E1BF 0%,#D4AE6A 100%);color:#140F0A;text-decoration:none;font-weight:600;font-size:13px;padding:11px 22px;border-radius:9999px;">Open Route Telemetry</a>
-      {unsub_html}
+      <div style="font-size:11px;color:#74685C;margin-bottom:18px;">Checked on {safe_ist}</div>
+      <a href="{safe_route_url}" style="display:inline-block;background:linear-gradient(135deg,#F3E1BF 0%,#D4AE6A 100%);color:#140F0A;text-decoration:none;font-weight:600;font-size:13px;padding:11px 22px;border-radius:9999px;">View Price History</a>
+      <div style="margin-top:22px;padding-top:14px;border-top:1px solid rgba(232,214,179,0.12);font-size:11px;line-height:1.5;color:#74685C;">
+        You are getting this email because you set a price alert on AviaLedger.<br />
+        <a href="{safe_manage_url}" style="color:#A89C8E;text-decoration:underline;">{manage_label}</a>
+        &nbsp;&middot;&nbsp;
+        <a href="{safe_privacy_url}" style="color:#A89C8E;text-decoration:underline;">Privacy Policy</a>
+      </div>
     </div>
     """.strip()
     return (subject, html_content, text_content)

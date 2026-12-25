@@ -4,7 +4,7 @@ import { ArrowLeft, FileText } from "lucide-react";
 import { CONTACT_EMAIL, PUBLISHER_NAME, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const DESC =
-  "Terms of Service for AviaLedger by Ravadia Studios — free informational flight fare tracking, non-agency notice, acceptable use, and liability terms.";
+  "Terms of Service for AviaLedger by Ravadia Studios: free informational flight fare tracking, non-agency notice, acceptable use, and liability terms.";
 
 export const metadata: Metadata = {
   title: "Terms of Service",
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
         url: "/opengraph-image",
         width: 1200,
         height: 630,
-        alt: "AviaLedger — Live Flight Fare History & Price Drop Alerts",
+        alt: "AviaLedger: Live Flight Fare History and Price Drop Alerts",
       },
     ],
   },

@@ -104,6 +104,14 @@ function normalizeText(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+function sanitizeSourceLabel(raw: unknown): string | null {
+  const normalized = normalizeText(raw);
+  if (!normalized) return null;
+  const s = normalized.toLowerCase();
+  if (s.includes("seed") || s.includes("backfill")) return "baseline";
+  return "automatic";
+}
+
 async function fetchAdsbdb(
   callsign: string
 ): Promise<{ status: number; flightroute: AdsbdbFlightRoute | null }> {
@@ -195,7 +203,7 @@ async function findTrackedMatches(
       historicalLowAt: toIsoOrNull(row.historical_low_at),
       historicalHighInr: toNumberOrNull(row.historical_high_inr),
       historicalHighAt: toIsoOrNull(row.historical_high_at),
-      sourceLayer: normalizeText(row.source_layer),
+      sourceLayer: sanitizeSourceLabel(row.source_layer),
       lastCheckedAt: toIsoOrNull(row.last_checked_at),
     }));
   } catch {

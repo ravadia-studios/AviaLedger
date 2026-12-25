@@ -71,7 +71,7 @@ export async function generateMetadata({
           url: "/opengraph-image",
           width: 1200,
           height: 630,
-          alt: "AviaLedger — Live Flight Fare History & Price Drop Alerts",
+          alt: "AviaLedger: Live Flight Fare History and Price Drop Alerts",
         },
       ],
     },
