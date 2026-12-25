@@ -211,10 +211,13 @@ export function TopNavbar({ onOpenPalette }: { onOpenPalette: () => void }) {
               type="button"
               onClick={onOpenPalette}
               title="Quick search (Ctrl+K / ⌘K)"
-              className="hidden lg:inline-flex items-center gap-1.5 rounded-full bg-[#17120E] border border-[#E8D6B3]/[0.12] hover:border-[#E8D6B3]/28 px-3 py-1.5 text-[11px] font-medium text-[#A89C8E] hover:text-[#F6F1E9] transition-colors"
+              className="hidden lg:inline-flex items-center gap-2 rounded-full bg-[#17120E] border border-[#E8D6B3]/[0.12] hover:border-[#E8D6B3]/28 px-3.5 py-1.5 text-[11px] font-medium text-[#A89C8E] hover:text-[#F6F1E9] transition-colors whitespace-nowrap"
             >
-              <Search className="h-3 w-3 text-[#E6C999]" />
-              <span>⌘K</span>
+              <Search className="h-3.5 w-3.5 text-[#E6C999]" />
+              <span>Search</span>
+              <span className="rounded bg-[#221B15] px-1.5 py-0.5 text-[10px] text-[#74685C]">
+                ⌘K
+              </span>
             </button>
 
             <button

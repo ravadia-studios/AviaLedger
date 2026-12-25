@@ -7,6 +7,7 @@ import { useRoutes } from "@/components/providers/RoutesProvider";
 import { usePersonalization } from "@/components/providers/PersonalizationProvider";
 import { getSuggestedRouteForCountry } from "@/lib/geo";
 import { getDefaultTrackingDateIso } from "@/lib/regions";
+import { AirportCombobox } from "@/components/ui/AirportCombobox";
 import { addRouteSchema } from "@/lib/validation/routeSchema";
 import type { StopsBucket } from "@/lib/types";
 
@@ -21,7 +22,7 @@ export function AddRouteModal({
 } = {}) {
   const router = useRouter();
   const { isAddModalOpen, addModalPrefill, closeAddModal, addRoute } = useRoutes();
-  const { country, isConvertedCurrency, formatFare, addWatched, setPersonalTarget } =
+  const { country, regionKey, isConvertedCurrency, formatFare, addWatched, setPersonalTarget } =
     usePersonalization();
 
   const [origin, setOrigin] = useState("DEL");
@@ -40,7 +41,9 @@ export function AddRouteModal({
       addModalPrefill?.destination ?? prefillDestination ?? suggested.destination;
     setOrigin(nextOrigin.trim().toUpperCase().slice(0, 3));
     setDestination(nextDest.trim().toUpperCase().slice(0, 3));
-    setDepartDate(getDefaultTrackingDateIso(35));
+    setDepartDate(
+      addModalPrefill?.departDate?.trim() || getDefaultTrackingDateIso(35)
+    );
     setErrors({});
   }, [isAddModalOpen, addModalPrefill, prefillOrigin, prefillDestination, country]);
 
@@ -120,9 +123,9 @@ export function AddRouteModal({
         aria-hidden="true"
       />
 
-      <div className="relative w-full max-w-md rounded-2xl border border-[#E8D6B3]/20 bg-[#15100C]/95 backdrop-blur-md shadow-[0_24px_64px_rgba(0,0,0,0.75)] overflow-hidden">
+      <div className="relative w-full max-w-md rounded-2xl border border-[#E8D6B3]/20 bg-[#15100C]/95 backdrop-blur-md shadow-[0_24px_64px_rgba(0,0,0,0.75)] overflow-visible">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-[#E8D6B3]/[0.10]">
+        <div className="flex items-center justify-between px-5 py-4 rounded-t-2xl border-b border-[#E8D6B3]/[0.10]">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#E8D6B3]/20 bg-[#221B15] text-[#E6C999]">
               <PlaneTakeoff className="h-4 w-4" />
@@ -151,52 +154,28 @@ export function AddRouteModal({
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label
-                htmlFor="route-origin"
-                className="block text-[11px] font-medium text-[#A89C8E] mb-1.5"
-              >
-                Origin IATA
-              </label>
-              <input
-                id="route-origin"
-                type="text"
-                maxLength={3}
-                value={origin}
-                onChange={(e) => setOrigin(e.target.value.toUpperCase())}
-                placeholder="DEL"
-                className="glass-input w-full h-10 rounded-lg px-3 font-mono text-sm uppercase tracking-wider"
-              />
-              {errors.origin && (
-                <p className="mt-1 text-[11px] text-[#F07167]">
-                  {errors.origin}
-                </p>
-              )}
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <AirportCombobox
+              id="route-origin"
+              label="From"
+              value={origin}
+              onChange={(code) => setOrigin(code)}
+              placeholder="City or airport (e.g. Ranchi)"
+              region={regionKey}
+              error={errors.origin}
+              compact
+            />
 
-            <div>
-              <label
-                htmlFor="route-destination"
-                className="block text-[11px] font-medium text-[#A89C8E] mb-1.5"
-              >
-                Destination IATA
-              </label>
-              <input
-                id="route-destination"
-                type="text"
-                maxLength={3}
-                value={destination}
-                onChange={(e) => setDestination(e.target.value.toUpperCase())}
-                placeholder="BOM"
-                className="glass-input w-full h-10 rounded-lg px-3 font-mono text-sm uppercase tracking-wider"
-              />
-              {errors.destination && (
-                <p className="mt-1 text-[11px] text-[#F07167]">
-                  {errors.destination}
-                </p>
-              )}
-            </div>
+            <AirportCombobox
+              id="route-destination"
+              label="To"
+              value={destination}
+              onChange={(code) => setDestination(code)}
+              placeholder="City or airport (e.g. Mumbai)"
+              region={regionKey}
+              error={errors.destination}
+              compact
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">

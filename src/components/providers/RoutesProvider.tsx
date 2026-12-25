@@ -49,6 +49,7 @@ interface RoutesApiPostResponse {
 interface AddModalPrefill {
   origin?: string;
   destination?: string;
+  departDate?: string;
 }
 
 interface RoutesContextValue {

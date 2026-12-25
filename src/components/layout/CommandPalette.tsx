@@ -13,7 +13,11 @@ import {
 } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
 import { usePersonalization } from "@/components/providers/PersonalizationProvider";
-import { getAirportCityName } from "@/lib/airports";
+import {
+  getAirportCityName,
+  matchesAirportQuery,
+  resolveAirportCode,
+} from "@/lib/airports";
 import { rankRoutesForCountry } from "@/lib/format";
 
 interface CommandItem {
@@ -22,6 +26,8 @@ interface CommandItem {
   title: string;
   subtitle?: string;
   rightText?: string;
+  searchTokens?: string;
+  airportCodes?: string[];
   watched?: boolean;
   icon: React.ReactNode;
   onSelect: () => void;
@@ -78,6 +84,7 @@ export function CommandPalette({
         title: `${c.origin} → ${c.destination}`,
         subtitle: `Popular in ${regionProfile.regionLabel} · ${getAirportCityName(c.origin)} to ${getAirportCityName(c.destination)}`,
         rightText: "Track Live",
+        airportCodes: [c.origin, c.destination],
         icon: <Plus className="h-4 w-4 text-[#E6C999]/80" />,
         onSelect: () => {
           onClose();
@@ -102,6 +109,7 @@ export function CommandPalette({
         title: `${route.origin} → ${route.destination}`,
         subtitle: `${originCity} to ${destCity}`,
         rightText: m ? formatFare(m.currentPriceInr) : undefined,
+        airportCodes: [route.origin, route.destination],
         watched,
         icon: <Plane className="h-4 w-4 text-[#E6C999]" />,
         onSelect: () => {
@@ -160,11 +168,46 @@ export function CommandPalette({
 
     const all = [...actions, ...popularItems, ...routeItems, ...pages];
     if (!q) return all;
-    return all.filter((item) =>
-      `${item.title} ${item.subtitle ?? ""} ${item.rightText ?? ""}`
-        .toLowerCase()
-        .includes(q)
+
+    const filtered = all.filter((item) => {
+      if (
+        `${item.title} ${item.subtitle ?? ""} ${item.rightText ?? ""} ${item.searchTokens ?? ""}`
+          .toLowerCase()
+          .includes(q)
+      ) {
+        return true;
+      }
+      if (item.airportCodes?.some((code) => matchesAirportQuery(code, q))) {
+        return true;
+      }
+      return false;
+    });
+
+    const hasRouteMatch = filtered.some(
+      (item) => item.group === "Routes" || item.group === "Popular"
     );
+    const matchedAirport =
+      q.length >= 2 ? resolveAirportCode(q, regionProfile.regionKey) : null;
+
+    if (matchedAirport && !hasRouteMatch) {
+      return [
+        {
+          id: `track-from-${matchedAirport.code}`,
+          group: "Actions",
+          title: `Track a new route from ${matchedAirport.city} (${matchedAirport.code})`,
+          subtitle: matchedAirport.name,
+          rightText: "New Route",
+          icon: <Plus className="h-4 w-4 text-[#E6C999]" />,
+          onSelect: () => {
+            onClose();
+            openAddModal({ origin: matchedAirport.code });
+          },
+        },
+        ...filtered,
+      ];
+    }
+
+    return filtered;
   }, [query, routes, metricsByRouteId, onClose, openAddModal, router, country, regionProfile, isWatched, formatFare]);
 
   useEffect(() => {

@@ -5,10 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown,
+  ArrowLeftRight,
   ArrowRight,
   ArrowUp,
   Bell,
   Bookmark,
+  Calendar,
   Check,
   Loader2,
   Plane,
@@ -29,7 +31,8 @@ import {
   SpotlightCard,
   TiltGlassCard,
 } from "@/components/ui/MotionPrimitives";
-import { getAirportCityName } from "@/lib/airports";
+import { AirportCombobox } from "@/components/ui/AirportCombobox";
+import { getAirportCityName, resolveAirportCode } from "@/lib/airports";
 import { getDefaultTrackingDateIso } from "@/lib/regions";
 import {
   computePriceVerdict,
@@ -402,6 +405,8 @@ export function HomePageClient() {
 
   const [quickOrigin, setQuickOrigin] = useState("DEL");
   const [quickDest, setQuickDest] = useState("BOM");
+  const [quickDate, setQuickDate] = useState("");
+  const [quickError, setQuickError] = useState<string | null>(null);
   const quickTouchedRef = React.useRef(false);
 
   const [flightCode, setFlightCode] = useState("");
@@ -889,60 +894,8 @@ export function HomePageClient() {
               Automated {currency} fare monitoring &amp; instant email drop alerts.
             </p>
 
-            {/* Interactive Smoked-Bronze Quick-Track Bar */}
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                openAddModal({
-                  origin: quickOrigin.trim().toUpperCase() || undefined,
-                  destination: quickDest.trim().toUpperCase() || undefined,
-                });
-              }}
-              className="anim-rise anim-delay-3 rounded-full bg-[#18130F]/92 border border-[#E8D6B3]/15 p-1.5 backdrop-blur-md shadow-2xl flex items-center gap-1.5 max-w-lg"
-            >
-              <div className="flex items-center gap-1.5 pl-3 pr-1 flex-1 min-w-0">
-                <input
-                  type="text"
-                  maxLength={3}
-                  value={quickOrigin}
-                  onChange={(e) => {
-                    quickTouchedRef.current = true;
-                    setQuickOrigin(e.target.value.toUpperCase());
-                  }}
-                  aria-label="Origin airport code"
-                  className="w-11 bg-transparent text-xs font-semibold uppercase tracking-wider text-[#F6F1E9] focus:outline-none text-center"
-                />
-                <ArrowRight className="h-3.5 w-3.5 text-[#E6C999] shrink-0" />
-                <input
-                  type="text"
-                  maxLength={3}
-                  value={quickDest}
-                  onChange={(e) => {
-                    quickTouchedRef.current = true;
-                    setQuickDest(e.target.value.toUpperCase());
-                  }}
-                  aria-label="Destination airport code"
-                  className="w-11 bg-transparent text-xs font-semibold uppercase tracking-wider text-[#F6F1E9] focus:outline-none text-center"
-                />
-                <span className="hidden sm:inline text-[#74685C] mx-1">·</span>
-                <span className="hidden sm:inline text-xs text-[#A89C8E] truncate">
-                  {featuredRoute
-                    ? formatDisplayDate(featuredRoute.departDate)
-                    : "Economy"}
-                </span>
-              </div>
-
-              <button
-                type="submit"
-                className="btn-champagne inline-flex items-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-semibold whitespace-nowrap shrink-0"
-              >
-                <span>Track Fare</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            </form>
-
-            {/* Subtle live telemetry footnote */}
-            <div className="anim-rise anim-delay-4 flex flex-wrap items-center gap-2 text-xs text-[#A89C8E] tabular-nums">
+            {/* Subtle live fare check summary */}
+            <div className="anim-rise anim-delay-3 flex flex-wrap items-center gap-2 text-xs text-[#A89C8E] tabular-nums">
               <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" />
               <span>
                 {routes.length} tracked {routes.length === 1 ? "route" : "routes"}
@@ -1180,6 +1133,147 @@ export function HomePageClient() {
               </TiltGlassCard>
             ) : null}
           </div>
+        </div>
+
+        {/* Unmistakable Hero Route Search Bar (Zero Airport Code Knowledge Needed) */}
+        <div className="relative z-30 mt-7 anim-rise anim-delay-3">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setQuickError(null);
+              const resolvedFrom = resolveAirportCode(quickOrigin, regionKey);
+              const resolvedTo = resolveAirportCode(quickDest, regionKey);
+              if (!resolvedFrom || !resolvedTo) {
+                setQuickError("Choose both a departure and destination city.");
+                return;
+              }
+              if (resolvedFrom.code === resolvedTo.code) {
+                setQuickError("Departure and destination must be different.");
+                return;
+              }
+              setQuickOrigin(resolvedFrom.code);
+              setQuickDest(resolvedTo.code);
+
+              const cleanDate = quickDate.trim();
+              if (cleanDate) {
+                const exactMatch = routes.find(
+                  (r) =>
+                    r.origin === resolvedFrom.code &&
+                    r.destination === resolvedTo.code &&
+                    r.departDate.slice(0, 10) === cleanDate
+                );
+                if (exactMatch) {
+                  router.push(`/route/${exactMatch.slug}`);
+                  return;
+                }
+                openAddModal({
+                  origin: resolvedFrom.code,
+                  destination: resolvedTo.code,
+                  departDate: cleanDate,
+                });
+                return;
+              }
+
+              const pairMatch = routes.find(
+                (r) =>
+                  r.origin === resolvedFrom.code &&
+                  r.destination === resolvedTo.code
+              );
+              if (pairMatch) {
+                router.push(`/route/${pairMatch.slug}`);
+                return;
+              }
+
+              openAddModal({
+                origin: resolvedFrom.code,
+                destination: resolvedTo.code,
+              });
+            }}
+            className="rounded-2xl border border-[#E6C999]/[0.20] bg-[#15100C]/92 backdrop-blur-md p-3.5 sm:p-4 shadow-[0_22px_58px_rgba(0,0,0,0.62)]"
+          >
+            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_minmax(175px,0.72fr)_auto] gap-2.5 lg:gap-2 items-end">
+              <AirportCombobox
+                id="hero-from"
+                label="From"
+                value={quickOrigin}
+                onChange={(code) => {
+                  quickTouchedRef.current = true;
+                  setQuickError(null);
+                  setQuickOrigin(code);
+                }}
+                placeholder="City or airport (e.g. Ranchi)"
+                region={regionKey}
+                compact
+              />
+
+              <div className="flex justify-center lg:pb-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    quickTouchedRef.current = true;
+                    setQuickError(null);
+                    setQuickOrigin(quickDest);
+                    setQuickDest(quickOrigin);
+                  }}
+                  aria-label="Swap departure and destination cities"
+                  title="Swap cities"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#E6C999]/[0.20] bg-[#1E1712] text-[#E6C999] hover:border-[#E6C999]/45 hover:bg-[#2B221A] transition-colors shrink-0"
+                >
+                  <ArrowLeftRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <AirportCombobox
+                id="hero-to"
+                label="To"
+                value={quickDest}
+                onChange={(code) => {
+                  quickTouchedRef.current = true;
+                  setQuickError(null);
+                  setQuickDest(code);
+                }}
+                placeholder="City or airport (e.g. Bangalore)"
+                region={regionKey}
+                compact
+              />
+
+              <div className="w-full">
+                <label
+                  htmlFor="hero-date"
+                  className="block text-[11px] font-medium text-[#A89C8E] mb-1.5 leading-none"
+                >
+                  Departure (Optional)
+                </label>
+                <div className="relative">
+                  <input
+                    id="hero-date"
+                    type="date"
+                    value={quickDate}
+                    onChange={(e) => setQuickDate(e.target.value)}
+                    className="w-full h-11 rounded-xl border border-[#E6C999]/[0.18] bg-[#15100C] pl-3 pr-9 text-xs font-medium text-[#F6F1E9] focus:border-[#E6C999]/55 focus:outline-none focus:ring-2 focus:ring-[#E6C999]/18 transition-colors"
+                  />
+                  <Calendar className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#E6C999]/80" />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="btn-champagne inline-flex h-11 w-full lg:w-auto items-center justify-center gap-2 rounded-xl px-5 text-xs sm:text-[13px] font-semibold whitespace-nowrap shrink-0"
+              >
+                <Search className="h-3.5 w-3.5 stroke-[2.4]" />
+                <span>Search &amp; Track</span>
+              </button>
+            </div>
+
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span className="text-[#A89C8E]">
+                Search by city or airport name. No airport codes needed.
+              </span>
+              {quickError && (
+                <span className="text-[#F07167] font-medium">{quickError}</span>
+              )}
+            </div>
+          </form>
         </div>
 
         {/* 3-Column Hero Sparkline / Regional Ready Strip */}
