@@ -12,7 +12,7 @@ export function CabinWindowBackdrop() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none select-none absolute -top-10 -left-8 -right-8 -bottom-10 overflow-hidden"
+      className="pointer-events-none select-none absolute -top-10 -left-4 -right-4 sm:-left-6 sm:-right-6 lg:-left-8 lg:-right-8 -bottom-10 overflow-hidden"
       style={{
         maskImage:
           "linear-gradient(to bottom, transparent 0%, black 12%, black 72%, transparent 100%)",
