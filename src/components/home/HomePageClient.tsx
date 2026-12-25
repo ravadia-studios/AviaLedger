@@ -19,6 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { CabinWindowBackdrop } from "@/components/layout/CabinWindowBackdrop";
+import { FirstVisitGuide } from "@/components/onboarding/FirstVisitGuide";
 import { useRoutes } from "@/components/providers/RoutesProvider";
 import { usePersonalization } from "@/components/providers/PersonalizationProvider";
 import { ActivityAccordion } from "@/components/routes/ActivityAccordion";
@@ -1146,7 +1147,10 @@ export function HomePageClient() {
         </div>
 
         {/* Unmistakable Hero Route Search Bar (Zero Airport Code Knowledge Needed) */}
-        <div className="relative z-30 mt-7 anim-rise anim-delay-3">
+        <div
+          data-tour="hero-search"
+          className="relative z-30 mt-7 anim-rise anim-delay-3"
+        >
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1280,7 +1284,10 @@ export function HomePageClient() {
 
         {/* 3-Column Hero Sparkline / Regional Ready Strip */}
         {stripItems.length > 0 && (
-          <div className="relative z-10 mt-8 grid grid-cols-1 md:grid-cols-3 gap-4 anim-rise anim-delay-4">
+          <div
+            data-tour="route-cards"
+            className="relative z-10 mt-8 grid grid-cols-1 md:grid-cols-3 gap-4 anim-rise anim-delay-4"
+          >
             {stripItems.map((item) => {
               if (item.kind === "ready") {
                 const pairKey = `${item.origin}-${item.destination}`;
@@ -2398,6 +2405,8 @@ export function HomePageClient() {
           </div>
         </section>
       </RevealOnScroll>
+      {/* First-visit interactive spotlight guide (auto-plays once after splash; replayable via footer Quick Guide or /?guide=1) */}
+      <FirstVisitGuide />
     </div>
   );
 }

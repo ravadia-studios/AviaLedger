@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { RoutesProvider, useRoutes } from "@/components/providers/RoutesProvider";
 import {
   PersonalizationProvider,
@@ -14,8 +15,18 @@ import { CommandPalette } from "@/components/layout/CommandPalette";
 import { AddRouteModal } from "@/components/routes/AddRouteModal";
 
 function AppFooter() {
+  const pathname = usePathname();
+  const router = useRouter();
   const { dataSource, isHydrating } = useRoutes();
   const { currency, timezoneShort, isConvertedCurrency } = usePersonalization();
+
+  const handleOpenGuide = () => {
+    if (pathname === "/") {
+      window.dispatchEvent(new CustomEvent("avialedger:open-guide"));
+    } else {
+      router.push("/?guide=1");
+    }
+  };
 
   return (
     <footer className="border-t border-[#E8D6B3]/[0.09] bg-[#0B0806]">
@@ -88,6 +99,15 @@ function AppFooter() {
                 >
                   System Status
                 </Link>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={handleOpenGuide}
+                  className="hover:text-[#F6F1E9] transition-colors"
+                >
+                  Quick Guide
+                </button>
               </li>
             </ul>
           </div>

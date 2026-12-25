@@ -126,7 +126,10 @@ const jsonLd = {
 const introGateScript = `
 (function() {
   try {
-    var force = new URLSearchParams(window.location.search).get("intro") === "1";
+    var params = new URLSearchParams(window.location.search);
+    var force = params.get("intro") === "1";
+    var guidePreview = params.get("guide") === "1";
+    if (guidePreview && !force) return;
     var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduced && !force) return;
     var hasCookie = /(?:^|;\\s*)al_intro_seen=1(?:;|$)/.test(document.cookie || "");

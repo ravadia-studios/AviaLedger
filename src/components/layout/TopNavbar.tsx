@@ -114,6 +114,7 @@ export function TopNavbar({ onOpenPalette }: { onOpenPalette: () => void }) {
             <div ref={popoverWrapperRef} className="relative hidden sm:block">
               <button
                 type="button"
+                data-tour="region-switcher"
                 aria-haspopup="dialog"
                 aria-expanded={regionOpen}
                 onClick={() => setRegionOpen((prev) => !prev)}
@@ -222,6 +223,7 @@ export function TopNavbar({ onOpenPalette }: { onOpenPalette: () => void }) {
 
             <button
               type="button"
+              data-tour="track-flight"
               onClick={() => openAddModal()}
               className="btn-champagne inline-flex items-center gap-1.5 rounded-full px-3.5 sm:px-4 py-1.5 text-xs sm:text-sm font-semibold shrink-0"
             >
@@ -259,6 +261,7 @@ export function TopNavbar({ onOpenPalette }: { onOpenPalette: () => void }) {
             <button
               ref={mobileTriggerRef}
               type="button"
+              data-tour="region-switcher"
               aria-haspopup="dialog"
               aria-expanded={regionOpen}
               onClick={() => setRegionOpen((prev) => !prev)}
