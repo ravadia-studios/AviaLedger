@@ -98,6 +98,7 @@ export function FirstVisitGuide() {
         // Ignore history restrictions
       }
     }
+    window.dispatchEvent(new CustomEvent("avialedger:guide-closed"));
   }, []);
 
   const startGuide = useCallback((isPreview: boolean) => {

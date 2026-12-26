@@ -137,6 +137,13 @@ export default function PrivacyPolicyPage() {
                   dismissed the first-visit walkthrough guide.
                 </li>
                 <li>
+                  <code className="rounded bg-[#19130E] px-1.5 py-0.5 text-xs text-[#E6C999]">
+                    al_checkout_notice_seen
+                  </code>{" "}
+                  (local storage): remembers that you closed the one-time
+                  checkout price notice.
+                </li>
+                <li>
                   Region, currency, and watchlist preferences (local storage):
                   remembers your selected country, currency, time zone, saved
                   watchlist, and local fare targets under{" "}

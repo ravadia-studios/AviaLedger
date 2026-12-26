@@ -120,8 +120,8 @@ export default function TermsOfServicePage() {
             flight schedules show departure and arrival times in each
             airport&apos;s local time zone. Email price alerts (including
             optional preferred departure time windows) are delivered on a
-            best-effort basis. Final checkout prices can still change due to
-            local taxes, airport fees, or airline changes.
+            best-effort basis. Booking sites can add convenience fees, seat or
+            baggage extras, or change fares when cheap seats sell out.
           </p>
         </section>
 

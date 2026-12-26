@@ -12,6 +12,7 @@ import { TopNavbar } from "@/components/layout/TopNavbar";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { LiveFareTicker } from "@/components/layout/LiveFareTicker";
 import { CommandPalette } from "@/components/layout/CommandPalette";
+import { CheckoutPriceNotice } from "@/components/onboarding/CheckoutPriceNotice";
 import { AddRouteModal } from "@/components/routes/AddRouteModal";
 import { CONTACT_EMAIL } from "@/lib/site";
 
@@ -199,6 +200,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             onClose={() => setPaletteOpen(false)}
           />
           <AddRouteModal />
+          <CheckoutPriceNotice />
         </div>
       </RoutesProvider>
     </PersonalizationProvider>

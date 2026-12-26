@@ -129,7 +129,8 @@ const introGateScript = `
     var params = new URLSearchParams(window.location.search);
     var force = params.get("intro") === "1";
     var guidePreview = params.get("guide") === "1";
-    if (guidePreview && !force) return;
+    var checkoutPreview = params.get("checkoutNotice") === "1";
+    if ((guidePreview || checkoutPreview) && !force) return;
     var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduced && !force) return;
     var hasCookie = /(?:^|;\\s*)al_intro_seen=1(?:;|$)/.test(document.cookie || "");
