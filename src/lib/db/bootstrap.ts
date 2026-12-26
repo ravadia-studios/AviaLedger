@@ -399,6 +399,19 @@ async function createSchema(sql: NeonSqlClient): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_sub_rate_email_created
     ON subscription_rate_events (email_hash, created_at DESC)
   `;
+
+  // 8. Idempotent Pass 25 daily flight offers & preferred departure time windows
+  await sql`
+    ALTER TABLE tracked_routes
+      ADD COLUMN IF NOT EXISTS latest_flights JSONB NOT NULL DEFAULT '[]'::jsonb,
+      ADD COLUMN IF NOT EXISTS latest_flights_updated_at TIMESTAMPTZ
+  `;
+
+  await sql`
+    ALTER TABLE route_alert_subscriptions
+      ADD COLUMN IF NOT EXISTS preferred_time_window TEXT NOT NULL DEFAULT 'ANY',
+      ADD COLUMN IF NOT EXISTS pending_time_window TEXT
+  `;
 }
 
 async function seedIfEmpty(sql: NeonSqlClient): Promise<void> {

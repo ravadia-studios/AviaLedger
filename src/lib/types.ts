@@ -1,3 +1,5 @@
+import type { DailyFlightOption } from "@/lib/flights";
+
 export type CurrencyCode = "INR";
 export type PosCountry = "IN";
 export type StopsBucket = "ANY" | "NONSTOP" | "ONE_STOP";
@@ -74,6 +76,9 @@ export interface TrackedRoute {
   sparklinePoints?: number[];
   sparklineDaysToDepart?: number[];
   intervalCount?: number;
+  // Populated on single-route detail GET /api/routes?slug=...
+  latestFlights?: DailyFlightOption[];
+  latestFlightsUpdatedAt?: string | null;
 }
 
 /**

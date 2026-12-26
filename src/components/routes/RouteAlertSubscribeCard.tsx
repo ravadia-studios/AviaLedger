@@ -4,6 +4,11 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell, CheckCircle2, Loader2 } from "lucide-react";
 import { usePersonalization } from "@/components/providers/PersonalizationProvider";
+import {
+  TIME_WINDOW_META,
+  VALID_TIME_WINDOWS,
+  type TimeWindow,
+} from "@/lib/flights";
 
 interface RouteAlertSubscribeCardProps {
   routeId: string;
@@ -11,6 +16,7 @@ interface RouteAlertSubscribeCardProps {
   origin: string;
   destination: string;
   initialSubscriberCount: number;
+  selectedTimeWindow?: { window: TimeWindow; seq: number } | null;
 }
 
 interface SubscribeResponse {
@@ -25,6 +31,7 @@ export function RouteAlertSubscribeCard({
   origin,
   destination,
   initialSubscriberCount,
+  selectedTimeWindow,
 }: RouteAlertSubscribeCardProps) {
   const {
     isConvertedCurrency,
@@ -36,6 +43,8 @@ export function RouteAlertSubscribeCard({
 
   const [email, setEmail] = useState("");
   const [targetInput, setTargetInput] = useState("");
+  const [preferredTimeWindow, setPreferredTimeWindow] =
+    useState<TimeWindow>("ANY");
   const [notifyOnDrop, setNotifyOnDrop] = useState(true);
   const [website, setWebsite] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -46,6 +55,12 @@ export function RouteAlertSubscribeCard({
   useEffect(() => {
     setSubCount(initialSubscriberCount);
   }, [initialSubscriberCount, routeId]);
+
+  useEffect(() => {
+    if (selectedTimeWindow?.window) {
+      setPreferredTimeWindow(selectedTimeWindow.window);
+    }
+  }, [selectedTimeWindow]);
 
   useEffect(() => {
     if (!routeSlug) return;
@@ -89,6 +104,7 @@ export function RouteAlertSubscribeCard({
           email: trimmedEmail,
           targetPriceInr: parsedTarget,
           notifyOnDrop,
+          preferredTimeWindow,
           website,
         }),
       });
@@ -119,7 +135,10 @@ export function RouteAlertSubscribeCard({
   };
 
   return (
-    <section className="glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4 h-full">
+    <section
+      id="price-alert-card"
+      className="glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4 h-full scroll-mt-24"
+    >
       <div className="space-y-4">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-2.5">
@@ -206,6 +225,40 @@ export function RouteAlertSubscribeCard({
               placeholder="e.g. 5500"
               className="glass-input h-10 w-full rounded-xl px-3.5 text-xs tabular-nums"
             />
+          </div>
+
+          <div>
+            <span className="block text-xs font-medium text-[#F6F1E9] mb-1.5">
+              Preferred departure time
+            </span>
+            <div
+              role="radiogroup"
+              aria-label="Preferred departure time"
+              className="flex flex-wrap gap-1.5"
+            >
+              {VALID_TIME_WINDOWS.map((win) => {
+                const active = preferredTimeWindow === win;
+                return (
+                  <button
+                    key={win}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setPreferredTimeWindow(win)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? "border-[#E6C999] bg-[#E6C999] text-[#0D0A08]"
+                        : "border-[#E8D6B3]/[0.14] bg-[#15100C] text-[#A89C8E] hover:border-[#E6C999]/35 hover:text-[#F6F1E9]"
+                    }`}
+                  >
+                    {TIME_WINDOW_META[win].label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-[10px] text-[#74685C]">
+              {TIME_WINDOW_META[preferredTimeWindow].fullRange}
+            </p>
           </div>
 
           <label className="flex items-start gap-2.5 text-xs text-[#A89C8E] cursor-pointer select-none pt-0.5">

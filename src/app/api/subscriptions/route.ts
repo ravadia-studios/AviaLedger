@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ensureDatabaseReady } from "@/lib/db/bootstrap";
 import { getSql } from "@/lib/db/neon";
 import { isBrevoConfigured, sendVerificationEmail } from "@/lib/email/brevo";
+import { normalizeTimeWindow } from "@/lib/flights";
 
 export const dynamic = "force-dynamic";
 
@@ -65,6 +66,7 @@ export async function POST(request: NextRequest) {
   const rawTarget = input.targetPriceInr;
   const notifyOnDrop =
     typeof input.notifyOnDrop === "boolean" ? input.notifyOnDrop : true;
+  const preferredTimeWindow = normalizeTimeWindow(input.preferredTimeWindow);
 
   if (!routeId) {
     return NextResponse.json(
@@ -229,6 +231,7 @@ export async function POST(request: NextRequest) {
           email,
           target_price_inr,
           notify_on_drop,
+          preferred_time_window,
           unsubscribe_token,
           is_active,
           verified_at,
@@ -236,6 +239,7 @@ export async function POST(request: NextRequest) {
           verification_sent_at,
           pending_target_price_inr,
           pending_notify_on_drop,
+          pending_time_window,
           created_at,
           updated_at
         ) VALUES (
@@ -244,11 +248,13 @@ export async function POST(request: NextRequest) {
           ${email},
           ${targetPriceInr},
           ${notifyOnDrop},
+          ${preferredTimeWindow},
           ${unsubscribeToken},
           FALSE,
           NULL,
           ${verificationToken},
           NOW(),
+          NULL,
           NULL,
           NULL,
           NOW(),
@@ -266,6 +272,7 @@ export async function POST(request: NextRequest) {
           UPDATE route_alert_subscriptions
           SET pending_target_price_inr = ${targetPriceInr},
               pending_notify_on_drop = ${notifyOnDrop},
+              pending_time_window = ${preferredTimeWindow},
               verification_token = ${verificationToken},
               verification_sent_at = NOW(),
               updated_at = NOW()
@@ -277,8 +284,10 @@ export async function POST(request: NextRequest) {
           SET is_active = FALSE,
               target_price_inr = ${targetPriceInr},
               notify_on_drop = ${notifyOnDrop},
+              preferred_time_window = ${preferredTimeWindow},
               pending_target_price_inr = NULL,
               pending_notify_on_drop = NULL,
+              pending_time_window = NULL,
               verification_token = ${verificationToken},
               verification_sent_at = NOW(),
               updated_at = NOW()
@@ -307,6 +316,7 @@ export async function POST(request: NextRequest) {
       departDate,
       targetPriceInr,
       notifyOnDrop,
+      preferredTimeWindow,
       verifyUrl,
     });
 

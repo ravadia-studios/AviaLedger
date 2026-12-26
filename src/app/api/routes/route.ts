@@ -14,6 +14,7 @@ import {
 } from "@/lib/db/bootstrap";
 import { getSql } from "@/lib/db/neon";
 import { addRouteSchema } from "@/lib/validation/routeSchema";
+import { sanitizeDailyFlights } from "@/lib/flights";
 import type { PollRun, PriceInterval, TrackedRoute } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -356,7 +357,11 @@ export async function GET(request: NextRequest) {
         lastCheckedByRouteId,
         alertSubCountByRouteId,
         false
-      );
+      ).map((r) => ({
+        ...r,
+        latestFlights: sanitizeDailyFlights(rec.latest_flights),
+        latestFlightsUpdatedAt: toIsoOrNull(rec.latest_flights_updated_at),
+      }));
 
       return NextResponse.json(
         {

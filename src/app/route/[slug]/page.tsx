@@ -15,6 +15,8 @@ import {
 import { useRoutes } from "@/components/providers/RoutesProvider";
 import { usePersonalization } from "@/components/providers/PersonalizationProvider";
 import { RouteAlertSubscribeCard } from "@/components/routes/RouteAlertSubscribeCard";
+import { DailyFlightsList } from "@/components/routes/DailyFlightsList";
+import type { TimeSlot, TimeWindow } from "@/lib/flights";
 
 const PriceStepChart = dynamic(
   () =>
@@ -86,6 +88,24 @@ export default function RouteDetailPage() {
 
   const [showAllRows, setShowAllRows] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [alertWindowReq, setAlertWindowReq] = useState<{
+    window: TimeWindow;
+    seq: number;
+  } | null>(null);
+
+  const handleAlertForWindow = (slot: TimeSlot) => {
+    setAlertWindowReq((prev) => ({
+      window: slot,
+      seq: (prev?.seq ?? 0) + 1,
+    }));
+    const card = document.getElementById("price-alert-card");
+    if (card) {
+      card.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+    window.setTimeout(() => {
+      document.getElementById("sub-email")?.focus({ preventScroll: true });
+    }, 350);
+  };
 
   const handleCopyLink = () => {
     try {
@@ -414,9 +434,23 @@ export default function RouteDetailPage() {
             origin={route.origin}
             destination={route.destination}
             initialSubscriberCount={route.alertSubscriberCount ?? 0}
+            selectedTimeWindow={alertWindowReq}
           />
         </div>
       </section>
+
+      {/* Full Daily Flights Schedule & Time-Slot Filters */}
+      <RevealOnScroll>
+        <DailyFlightsList
+          origin={route.origin}
+          destination={route.destination}
+          departDate={route.departDate}
+          flights={route.latestFlights ?? []}
+          updatedAt={route.latestFlightsUpdatedAt}
+          fallbackIntervals={intervals}
+          onAlertForWindow={handleAlertForWindow}
+        />
+      </RevealOnScroll>
 
       {/* Deduplicated Price History Log */}
       <RevealOnScroll>

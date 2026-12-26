@@ -13,6 +13,7 @@ import { BrandLogo } from "@/components/ui/BrandLogo";
 import { LiveFareTicker } from "@/components/layout/LiveFareTicker";
 import { CommandPalette } from "@/components/layout/CommandPalette";
 import { AddRouteModal } from "@/components/routes/AddRouteModal";
+import { CONTACT_EMAIL } from "@/lib/site";
 
 function AppFooter() {
   const pathname = usePathname();
@@ -144,6 +145,14 @@ function AppFooter() {
                 >
                   Fare Data Disclaimer
                 </Link>
+              </li>
+              <li>
+                <a
+                  href={`mailto:${CONTACT_EMAIL}`}
+                  className="hover:text-[#F6F1E9] transition-colors"
+                >
+                  Support
+                </a>
               </li>
             </ul>
           </div>

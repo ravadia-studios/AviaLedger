@@ -1196,13 +1196,215 @@ def fetch_via_curl_cffi(
     return ([], last_status, last_ds1_len, last_ds1_head, last_url, last_title)
 
 
-def fetch_via_serpapi(
+def _format_duration_short(minutes: int) -> str:
+    safe = max(0, int(minutes))
+    if safe <= 0:
+        return ""
+    h, m = divmod(safe, 60)
+    if h == 0:
+        return f"{m}m"
+    if m == 0:
+        return f"{h}h"
+    return f"{h}h {m}m"
+
+
+VALID_TIME_WINDOWS = ("ANY", "MORNING", "AFTERNOON", "EVENING", "NIGHT")
+
+TIME_WINDOW_LABELS: dict[str, str] = {
+    "ANY": "Any time",
+    "MORNING": "Morning (5:00 AM - 12:00 PM)",
+    "AFTERNOON": "Afternoon (12:00 PM - 5:00 PM)",
+    "EVENING": "Evening (5:00 PM - 9:00 PM)",
+    "NIGHT": "Night (9:00 PM - 5:00 AM)",
+}
+
+
+def normalize_time_window(raw: Any) -> str:
+    val = str(raw or "").strip().upper()
+    return val if val in VALID_TIME_WINDOWS else "ANY"
+
+
+def classify_time_slot(departure_time: str) -> str:
+    """Classify local wall-clock departure hour (never converts to UTC/IST)."""
+    m = re.match(r"^(\d{1,2}):(\d{2})", str(departure_time or "").strip())
+    if not m:
+        return "MORNING"
+    hour = int(m.group(1))
+    if 5 <= hour < 12:
+        return "MORNING"
+    if 12 <= hour < 17:
+        return "AFTERNOON"
+    if 17 <= hour < 21:
+        return "EVENING"
+    return "NIGHT"
+
+
+def _parse_local_datetime_parts(raw: Any) -> tuple[date | None, str]:
+    """Parse SerpApi local airport string 'YYYY-MM-DD HH:MM' without timezone conversion."""
+    text = str(raw or "").strip()
+    m = re.match(r"^(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})", text)
+    if m:
+        try:
+            d = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+        except ValueError:
+            d = None
+        return (d, f"{int(m.group(4)):02d}:{int(m.group(5)):02d}")
+    m_time = re.search(r"(\d{1,2}):(\d{2})", text)
+    if m_time:
+        return (None, f"{int(m_time.group(1)):02d}:{int(m_time.group(2)):02d}")
+    return (None, "")
+
+
+def _format_layover_summary(item: dict[str, Any], stops: int) -> str | None:
+    if stops <= 0:
+        return None
+    layovers_raw = item.get("layovers")
+    layovers = (
+        [lv for lv in layovers_raw if isinstance(lv, dict)]
+        if isinstance(layovers_raw, list)
+        else []
+    )
+    if stops == 1 and layovers:
+        lv = layovers[0]
+        dur = parse_duration_minutes(lv.get("duration"))
+        airport_id = str(lv.get("id") or "").strip().upper()
+        dur_str = _format_duration_short(dur)
+        if dur_str and airport_id:
+            return f"{dur_str} in {airport_id}"
+        if airport_id:
+            return f"Stop in {airport_id}"
+        if dur_str:
+            return f"{dur_str} layover"
+    if stops >= 2 and layovers:
+        ids = [
+            str(lv.get("id") or "").strip().upper()
+            for lv in layovers
+            if str(lv.get("id") or "").strip()
+        ]
+        if ids:
+            return f"{stops} stops ({', '.join(ids[:3])})"
+    return "1 stop" if stops == 1 else f"{stops} stops"
+
+
+def parse_all_daily_flights(
+    data: dict[str, Any],
+    stops_bucket: str | None = None,
+    max_flights: int = 40,
+) -> list[dict[str, Any]]:
+    """Extract ALL deduplicated flights from SerpApi best_flights + other_flights."""
+    if not isinstance(data, dict):
+        return []
+
+    bucket = (stops_bucket or "ANY").strip().upper()
+    tagged_candidates: list[tuple[bool, dict[str, Any]]] = []
+    for key, is_best in (("best_flights", True), ("other_flights", False)):
+        group = data.get(key)
+        if isinstance(group, list):
+            for item in group:
+                if isinstance(item, dict):
+                    tagged_candidates.append((is_best, item))
+
+    by_key: dict[str, dict[str, Any]] = {}
+    for is_best, item in tagged_candidates:
+        price_inr = parse_price_inr(item.get("price"))
+        if price_inr <= 0:
+            continue
+        legs_raw = item.get("flights")
+        legs = [l for l in legs_raw if isinstance(l, dict)] if isinstance(legs_raw, list) else []
+        if not legs:
+            continue
+
+        stops = max(0, len(legs) - 1)
+        if bucket in ("NON_STOP", "NONSTOP") and stops != 0:
+            continue
+        if bucket == "ONE_STOP" and stops > 1:
+            continue
+
+        total_dur_raw = item.get("total_duration")
+        if total_dur_raw is not None:
+            duration_min = parse_duration_minutes(total_dur_raw)
+        else:
+            duration_min = sum(parse_duration_minutes(l.get("duration")) for l in legs)
+        duration_min = max(0, duration_min)
+
+        first_leg = legs[0]
+        last_leg = legs[-1]
+        leg_fns: list[str] = []
+        for leg in legs:
+            fn = re.sub(r"\s+", " ", str(leg.get("flight_number") or "").strip())
+            if fn:
+                leg_fns.append(fn)
+
+        first_fn = leg_fns[0] if leg_fns else ""
+        first_token = first_fn.split()[0].upper() if first_fn else ""
+        if len(first_token) == 2 and first_token.isalnum():
+            airline_code = first_token
+        else:
+            norm = normalize_airline_code(first_leg.get("airline"), first_fn)
+            airline_code = norm if norm and norm != "UNK" else "XX"
+
+        airline_name = (
+            re.sub(r"\s+", " ", str(first_leg.get("airline") or "").strip())
+            or airline_code
+        )
+        flight_numbers = (" / ".join(dict.fromkeys(leg_fns)) or f"{airline_code}-FLT")[:64]
+
+        dep_airport = first_leg.get("departure_airport") or {}
+        arr_airport = last_leg.get("arrival_airport") or {}
+        dep_date, dep_time = _parse_local_datetime_parts(dep_airport.get("time"))
+        arr_date, arr_time = _parse_local_datetime_parts(arr_airport.get("time"))
+
+        arrival_day_offset = 0
+        if dep_date is not None and arr_date is not None:
+            arrival_day_offset = max(0, min(3, (arr_date - dep_date).days))
+
+        time_slot = classify_time_slot(dep_time)
+        layover_summary = _format_layover_summary(item, stops)
+        flight_key = f"{flight_numbers}|{dep_time}|{stops}"
+
+        entry: dict[str, Any] = {
+            "airlineCode": airline_code[:8],
+            "airlineName": airline_name[:64],
+            "flightNumbers": flight_numbers,
+            "departureTime": dep_time,
+            "arrivalTime": arr_time,
+            "arrivalDayOffset": arrival_day_offset,
+            "timeSlot": time_slot,
+            "durationMin": duration_min,
+            "stops": stops,
+            "layoverSummary": layover_summary,
+            "priceInr": price_inr,
+            "isBest": bool(is_best),
+            "flightKey": flight_key,
+        }
+
+        prev = by_key.get(flight_key)
+        if prev is None or price_inr < int(prev["priceInr"]):
+            by_key[flight_key] = entry
+        elif price_inr == int(prev["priceInr"]) and is_best and not prev["isBest"]:
+            by_key[flight_key] = entry
+
+    flights = list(by_key.values())
+    flights.sort(
+        key=lambda f: (
+            int(f["priceInr"]),
+            int(f["stops"]),
+            int(f["durationMin"]),
+            str(f["departureTime"]),
+        )
+    )
+    return flights[:max_flights]
+
+
+def fetch_via_serpapi_with_flights(
     route: dict[str, Any],
-) -> tuple[list[ParsedItinerary], str | None, str | None, str | None]:
-    """Layer 3 fallback using SerpApi Google Flights via Python stdlib only."""
+) -> tuple[list[ParsedItinerary], list[dict[str, Any]], str | None, str | None, str | None]:
+    """Layer 3 fallback using SerpApi Google Flights via Python stdlib only.
+    Returns (top3_itineraries, all_daily_flights, source_layer, via, error).
+    """
     api_key = os.environ.get("SERPAPI_API_KEY", "").strip()
     if not api_key:
-        return ([], None, None, "no_api_key")
+        return ([], [], None, None, "no_api_key")
 
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
@@ -1256,76 +1458,51 @@ def fetch_via_serpapi(
         with urllib.request.urlopen(req, timeout=25) as resp:
             raw_body = resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
-        return ([], None, None, _scrub_secret(f"http_error:{exc.code}"))
+        return ([], [], None, None, _scrub_secret(f"http_error:{exc.code}"))
     except urllib.error.URLError as exc:
         reason = type(exc.reason).__name__ if exc.reason else "URLError"
-        return ([], None, None, _scrub_secret(f"url_error:{reason}"))
+        return ([], [], None, None, _scrub_secret(f"url_error:{reason}"))
     except Exception as exc:
-        return ([], None, None, _scrub_secret(f"req_error:{type(exc).__name__}"))
+        return ([], [], None, None, _scrub_secret(f"req_error:{type(exc).__name__}"))
 
     try:
         data = json.loads(raw_body)
     except json.JSONDecodeError:
-        return ([], None, None, "json_decode_error")
+        return ([], [], None, None, "json_decode_error")
 
     if not isinstance(data, dict):
-        return ([], None, None, "invalid_payload")
+        return ([], [], None, None, "invalid_payload")
 
     if "error" in data and data["error"]:
         err_msg = _scrub_secret(re.sub(r"\s+", " ", str(data["error"])).strip())
-        return ([], None, None, f"api_error:{err_msg[:120]}")
-
-    candidates: list[Any] = []
-    for key in ("best_flights", "other_flights"):
-        group = data.get(key)
-        if isinstance(group, list):
-            candidates.extend(group)
-
-    parsed: list[ParsedItinerary] = []
-    for item in candidates:
-        if not isinstance(item, dict):
-            continue
-        price_inr = parse_price_inr(item.get("price"))
-        if price_inr <= 0:
-            continue
-        legs_raw = item.get("flights")
-        legs = [l for l in legs_raw if isinstance(l, dict)] if isinstance(legs_raw, list) else []
-        if not legs:
-            continue
-
-        stops = max(0, len(legs) - 1)
-        total_dur_raw = item.get("total_duration")
-        if total_dur_raw is not None:
-            duration_min = parse_duration_minutes(total_dur_raw)
-        else:
-            duration_min = sum(parse_duration_minutes(l.get("duration")) for l in legs)
-        duration_min = max(0, duration_min)
-
-        first_leg = legs[0]
-        raw_fn = str(first_leg.get("flight_number") or "").strip()
-        first_token = raw_fn.split()[0].upper() if raw_fn else ""
-        if len(first_token) == 2 and first_token.isalnum():
-            airline_code = first_token
-        else:
-            norm = normalize_airline_code(first_leg.get("airline"), raw_fn)
-            airline_code = norm if norm and norm != "UNK" else "XX"
-
-        flight_numbers = (raw_fn or f"{airline_code}-FLT")[:48]
-        parsed.append(
-            ParsedItinerary(
-                airline_code=airline_code[:8],
-                flight_numbers=flight_numbers,
-                stops=stops,
-                duration_min=duration_min,
-                price_inr=price_inr,
-            )
-        )
+        return ([], [], None, None, f"api_error:{err_msg[:120]}")
 
     stops_bucket = route.get("stops_bucket")
+    all_flights = parse_all_daily_flights(data, stops_bucket, max_flights=40)
+
+    parsed: list[ParsedItinerary] = [
+        ParsedItinerary(
+            airline_code=str(f["airlineCode"])[:8],
+            flight_numbers=str(f["flightNumbers"])[:48],
+            stops=int(f["stops"]),
+            duration_min=int(f["durationMin"]),
+            price_inr=int(f["priceInr"]),
+        )
+        for f in all_flights
+    ]
+
     itineraries = filter_itineraries_by_stops(_dedupe_itineraries(parsed), stops_bucket)
     if not itineraries:
-        return ([], None, None, "no_matching_flights")
-    return (itineraries, "serpapi_gf", "serpapi", None)
+        return ([], [], None, None, "no_matching_flights")
+    return (itineraries, all_flights, "serpapi_gf", "serpapi", None)
+
+
+def fetch_via_serpapi(
+    route: dict[str, Any],
+) -> tuple[list[ParsedItinerary], str | None, str | None, str | None]:
+    """Backwards-compatible wrapper returning (top3_itineraries, source, via, error)."""
+    itineraries, _all_flights, source_layer, via, err = fetch_via_serpapi_with_flights(route)
+    return (itineraries, source_layer, via, err)
 
 
 def fetch_via_playwright_ui(
@@ -1600,6 +1777,7 @@ def poll_single_route(
     cffi_ds1_len = 0
     cffi_ds1_head = "none"
     serpapi_err: str | None = None
+    all_daily_flights: list[dict[str, Any]] = []
 
     try:
         itineraries, cffi_status, cffi_ds1_len, cffi_ds1_head, final_url, page_title = (
@@ -1626,9 +1804,12 @@ def poll_single_route(
                 ds1_len,
             ) = fetch_via_playwright_ui(browser, route)
         if not itineraries:
-            sp_itins, sp_source, sp_via, serpapi_err = fetch_via_serpapi(route)
+            sp_itins, sp_all_flights, sp_source, sp_via, serpapi_err = (
+                fetch_via_serpapi_with_flights(route)
+            )
             if sp_itins:
                 itineraries = sp_itins
+                all_daily_flights = sp_all_flights
                 source_layer = sp_source or "serpapi_gf"
                 via = sp_via or "serpapi"
                 ui_step = "ok_serpapi"
@@ -1829,16 +2010,36 @@ def poll_single_route(
                 )
                 inserted_count += 1
 
-            cur.execute(
-                """
-                UPDATE tracked_routes
-                SET last_checked_at = %s,
-                    consecutive_fails = 0,
-                    next_poll_at = %s
-                WHERE route_id = %s
-                """,
-                (now_utc, next_poll, route_id),
-            )
+            if all_daily_flights:
+                cur.execute(
+                    """
+                    UPDATE tracked_routes
+                    SET last_checked_at = %s,
+                        consecutive_fails = 0,
+                        next_poll_at = %s,
+                        latest_flights = %s::jsonb,
+                        latest_flights_updated_at = %s
+                    WHERE route_id = %s
+                    """,
+                    (
+                        now_utc,
+                        next_poll,
+                        json.dumps(all_daily_flights),
+                        now_utc,
+                        route_id,
+                    ),
+                )
+            else:
+                cur.execute(
+                    """
+                    UPDATE tracked_routes
+                    SET last_checked_at = %s,
+                        consecutive_fails = 0,
+                        next_poll_at = %s
+                    WHERE route_id = %s
+                    """,
+                    (now_utc, next_poll, route_id),
+                )
 
             cur.execute(
                 """
@@ -1859,6 +2060,7 @@ def poll_single_route(
         f"[OK] {origin}->{destination} ({depart_str}) | "
         f"cheapest=INR {cheapest.price_inr:,} ({cheapest.airline_code}) | "
         f"inserted={inserted_count} unchanged={unchanged_count} | "
+        f"all_flights={len(all_daily_flights)} | "
         f"via={via} | source={source_layer} | "
         f"latency={latency_ms}ms | next=+{next_hours}h"
     )
@@ -1872,6 +2074,7 @@ def poll_single_route(
         prior_active_price,
         prior_min_price,
         source_layer,
+        all_flights=all_daily_flights,
     )
 
 
@@ -1975,6 +2178,20 @@ def ensure_alert_schema(conn: psycopg.Connection[dict[str, Any]]) -> None:
                 ON subscription_rate_events (email_hash, created_at DESC)
                 """
             )
+            cur.execute(
+                """
+                ALTER TABLE tracked_routes
+                  ADD COLUMN IF NOT EXISTS latest_flights JSONB NOT NULL DEFAULT '[]'::jsonb,
+                  ADD COLUMN IF NOT EXISTS latest_flights_updated_at TIMESTAMPTZ
+                """
+            )
+            cur.execute(
+                """
+                ALTER TABLE route_alert_subscriptions
+                  ADD COLUMN IF NOT EXISTS preferred_time_window TEXT NOT NULL DEFAULT 'ANY',
+                  ADD COLUMN IF NOT EXISTS pending_time_window TEXT
+                """
+            )
 
 
 def _format_ist_now() -> str:
@@ -2000,6 +2217,10 @@ def send_brevo_email(
     """Send transactional email via Brevo SMTP REST API using stdlib only."""
     api_key = os.environ.get("BREVO_API_KEY", "").strip()
     sender_email = os.environ.get("BREVO_SENDER_EMAIL", "").strip()
+    reply_to_email = (
+        os.getenv("BREVO_REPLY_TO_EMAIL", "support.ravadiastudios@gmail.com").strip()
+        or "support.ravadiastudios@gmail.com"
+    )
     recipient_email = (to_email or os.environ.get("ALERT_RECIPIENT_EMAIL", "")).strip()
     if not api_key or not sender_email or not recipient_email:
         return (False, None, "missing_brevo_env")
@@ -2011,6 +2232,7 @@ def send_brevo_email(
 
     payload = {
         "sender": {"name": "AviaLedger Alerts", "email": sender_email},
+        "replyTo": {"name": "AviaLedger Support", "email": reply_to_email},
         "to": [{"email": recipient_email}],
         "subject": subject,
         "htmlContent": html_content,
@@ -2174,6 +2396,8 @@ def build_alert_email(
     target_price: int | None,
     source_layer: str,
     unsubscribe_url: str | None = None,
+    flight_detail: dict[str, Any] | None = None,
+    preferred_time_window: str = "ANY",
 ) -> tuple[str, str, str]:
     """Build First Class Lounge HTML and plain-text fare alert email."""
     logo_url = "https://avialedger.vercel.app/images/avialedger-logo.png"
@@ -2197,8 +2421,31 @@ def build_alert_email(
     origin_title = _email_city_with_code(origin)
     dest_title = _email_city_with_code(destination)
     readable_date = _format_email_date(depart_str)
-    flight_label = _format_email_flight_label(
-        cheapest.airline_code, cheapest.flight_numbers
+    if flight_detail and flight_detail.get("airlineName"):
+        raw_fn = str(flight_detail.get("flightNumbers") or cheapest.flight_numbers or "").strip()
+        flight_label = (
+            f"{flight_detail['airlineName']} {raw_fn}".strip()
+            if raw_fn and not raw_fn.endswith("-FLT")
+            else str(flight_detail["airlineName"])
+        )
+    else:
+        flight_label = _format_email_flight_label(
+            cheapest.airline_code, cheapest.flight_numbers
+        )
+
+    time_range_str = ""
+    if flight_detail and flight_detail.get("departureTime"):
+        dep_t = str(flight_detail["departureTime"])
+        arr_t = str(flight_detail.get("arrivalTime") or "")
+        offset = int(flight_detail.get("arrivalDayOffset") or 0)
+        suffix = f" (+{offset}d)" if offset > 0 else ""
+        time_range_str = f"{dep_t} -> {arr_t}{suffix}" if arr_t else dep_t
+
+    pref_window = normalize_time_window(preferred_time_window)
+    window_note = (
+        f"Preferred time: {TIME_WINDOW_LABELS[pref_window]}"
+        if pref_window != "ANY"
+        else ""
     )
     ist_str = _format_ist_now()
 
@@ -2233,16 +2480,29 @@ def build_alert_email(
     safe_route_url = html.escape(route_url, quote=True)
     safe_logo_url = html.escape(logo_url, quote=True)
     safe_privacy_url = html.escape(privacy_url, quote=True)
+    meta_parts = [safe_date, safe_flight, safe_stops]
+    if time_range_str:
+        meta_parts.append(html.escape(time_range_str, quote=True))
+    meta_html = " &middot; ".join(meta_parts)
+    window_html = (
+        f'<div style="font-size:11px;color:#E6C999;margin-top:4px;">{html.escape(window_note, quote=True)}</div>'
+        if window_note
+        else ""
+    )
 
     manage_url = unsubscribe_url if unsubscribe_url else route_url
     manage_label = "Unsubscribe" if unsubscribe_url else "Manage alerts"
     safe_manage_url = html.escape(manage_url, quote=True)
 
+    plain_meta = " | ".join(
+        [p for p in [readable_date, flight_label, stops_label, time_range_str] if p]
+    )
     text_content = (
         f"{trigger_badge}\n"
         f"{origin_title} to {dest_title}\n"
-        f"{readable_date} | {flight_label} | {stops_label}\n"
-        f"Current lowest price: ₹{cheapest.price_inr:,}\n"
+        f"{plain_meta}\n"
+        + (f"{window_note}\n" if window_note else "")
+        + f"Current lowest price: ₹{cheapest.price_inr:,}\n"
         f"{delta_line}\n"
         f"Checked on {ist_str}\n"
         f"View Price History: {route_url}\n\n"
@@ -2258,11 +2518,12 @@ def build_alert_email(
       </div>
       <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.1em;color:#E6C999;font-weight:600;">{safe_trigger}</div>
       <h2 style="margin:6px 0 4px 0;font-size:21px;line-height:1.3;color:#F6F1E9;">{safe_origin_title} &rarr; {safe_dest_title}</h2>
-      <div style="font-size:12px;color:#A89C8E;margin-bottom:16px;">{safe_date} &middot; {safe_flight} &middot; {safe_stops}</div>
+      <div style="font-size:12px;color:#A89C8E;margin-bottom:16px;">{meta_html}</div>
       <div style="background:#15100C;border:1px solid rgba(232,214,179,0.16);border-radius:12px;padding:16px;margin-bottom:18px;">
         <div style="font-size:11px;color:#A89C8E;">Current lowest price</div>
         <div style="font-size:28px;font-weight:700;color:#34D399;margin-top:2px;">&#8377;{cheapest.price_inr:,}</div>
         <div style="font-size:12px;color:#E6C999;margin-top:6px;">{safe_delta}</div>
+        {window_html}
       </div>
       <div style="font-size:11px;color:#74685C;margin-bottom:18px;">Checked on {safe_ist}</div>
       <a href="{safe_route_url}" style="display:inline-block;background:linear-gradient(135deg,#F3E1BF 0%,#D4AE6A 100%);color:#140F0A;text-decoration:none;font-weight:600;font-size:13px;padding:11px 22px;border-radius:9999px;">View Price History</a>
@@ -2349,6 +2610,38 @@ def _evaluate_trigger(
     return None
 
 
+def pick_candidate_for_window(
+    cheapest: ParsedItinerary,
+    all_flights: list[dict[str, Any]] | None,
+    preferred_time_window: str,
+) -> tuple[ParsedItinerary | None, dict[str, Any] | None]:
+    """Select cheapest flight matching preferred_time_window; returns (None, None) if none exist."""
+    window = normalize_time_window(preferred_time_window)
+    flights = all_flights or []
+    if window == "ANY":
+        return (cheapest, flights[0] if flights else None)
+
+    matching = [f for f in flights if str(f.get("timeSlot") or "").upper() == window]
+    if not matching:
+        return (None, None)
+    matching.sort(
+        key=lambda f: (
+            int(f.get("priceInr") or 0),
+            int(f.get("stops") or 0),
+            int(f.get("durationMin") or 0),
+        )
+    )
+    best = matching[0]
+    itin = ParsedItinerary(
+        airline_code=str(best.get("airlineCode") or cheapest.airline_code)[:8],
+        flight_numbers=str(best.get("flightNumbers") or cheapest.flight_numbers)[:48],
+        stops=int(best.get("stops") or 0),
+        duration_min=int(best.get("durationMin") or 0),
+        price_inr=int(best.get("priceInr") or cheapest.price_inr),
+    )
+    return (itin, best)
+
+
 def maybe_dispatch_route_alert(
     conn: psycopg.Connection[dict[str, Any]],
     route: dict[str, Any],
@@ -2359,6 +2652,7 @@ def maybe_dispatch_route_alert(
     prior_active_price: int | None,
     prior_min_price: int | None,
     source_layer: str,
+    all_flights: list[dict[str, Any]] | None = None,
 ) -> None:
     """Dispatch individual Brevo alerts to active subscribers plus owner fallback."""
     global _EMAILS_SENT_THIS_RUN
@@ -2373,6 +2667,7 @@ def maybe_dispatch_route_alert(
         cur.execute(
             """
             SELECT id, email, target_price_inr, notify_on_drop,
+                   preferred_time_window,
                    unsubscribe_token, last_alerted_price_inr, last_alerted_at
             FROM route_alert_subscriptions
             WHERE route_id = %s
@@ -2396,10 +2691,17 @@ def maybe_dispatch_route_alert(
         sub_email = str(sub["email"]).strip().lower()
         sub_target = int(sub["target_price_inr"]) if sub.get("target_price_inr") is not None else None
         sub_notify_drop = bool(sub.get("notify_on_drop", True))
+        sub_window = normalize_time_window(sub.get("preferred_time_window"))
         sub_token = str(sub.get("unsubscribe_token") or "").strip()
 
+        candidate, candidate_detail = pick_candidate_for_window(
+            cheapest, all_flights, sub_window
+        )
+        if candidate is None:
+            continue
+
         trigger_type = _evaluate_trigger(
-            cheapest.price_inr,
+            candidate.price_inr,
             sub_target,
             sub_notify_drop,
             prior_active_price,
@@ -2421,7 +2723,7 @@ def maybe_dispatch_route_alert(
             if (
                 last_at_utc is not None
                 and (now_utc - last_at_utc) < timedelta(hours=24)
-                and int(last_price) <= cheapest.price_inr
+                and int(last_price) <= candidate.price_inr
             ):
                 continue
 
@@ -2430,7 +2732,7 @@ def maybe_dispatch_route_alert(
                 conn,
                 route_id,
                 trigger_type,
-                cheapest.price_inr,
+                candidate.price_inr,
                 prior_active_price,
                 sub_target,
                 sub_email,
@@ -2451,11 +2753,13 @@ def maybe_dispatch_route_alert(
             destination,
             depart_str,
             trigger_type,
-            cheapest,
+            candidate,
             prior_active_price,
             sub_target,
             source_layer,
             unsubscribe_url=unsub_url,
+            flight_detail=candidate_detail,
+            preferred_time_window=sub_window,
         )
         ok, msg_id, err_msg = send_brevo_email(
             subject, html_content, text_content, to_email=sub_email
@@ -2472,13 +2776,13 @@ def maybe_dispatch_route_alert(
                             updated_at = NOW()
                         WHERE id = %s
                         """,
-                        (cheapest.price_inr, sub_id),
+                        (candidate.price_inr, sub_id),
                     )
         _record_alert_log(
             conn,
             route_id,
             trigger_type,
-            cheapest.price_inr,
+            candidate.price_inr,
             prior_active_price,
             sub_target,
             sub_email,
@@ -2488,8 +2792,8 @@ def maybe_dispatch_route_alert(
             subscription_id=sub_id,
         )
         print(
-            f"[ALERT] {origin}->{destination} ({trigger_type}, sub) | "
-            f"price=INR {cheapest.price_inr:,} | status={'sent' if ok else 'error'} | "
+            f"[ALERT] {origin}->{destination} ({trigger_type}, sub, window={sub_window}) | "
+            f"price=INR {candidate.price_inr:,} | status={'sent' if ok else 'error'} | "
             f"to={_mask_email_for_log(sub_email)} | err={err_msg or 'none'}"
         )
 

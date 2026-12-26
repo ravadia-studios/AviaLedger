@@ -316,6 +316,11 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
                       sparklineDaysToDepart:
                         incomingRoute.sparklineDaysToDepart ??
                         r.sparklineDaysToDepart,
+                      latestFlights:
+                        incomingRoute.latestFlights ?? r.latestFlights,
+                      latestFlightsUpdatedAt:
+                        incomingRoute.latestFlightsUpdatedAt ??
+                        r.latestFlightsUpdatedAt,
                     }
                   : r
               );

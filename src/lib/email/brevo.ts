@@ -1,4 +1,10 @@
 import { getAirportCityName } from "@/lib/airports";
+import {
+  formatTimeWindowForEmail,
+  normalizeTimeWindow,
+  type TimeWindow,
+} from "@/lib/flights";
+import { CONTACT_EMAIL } from "@/lib/site";
 
 export function isBrevoConfigured(): boolean {
   const apiKey = (process.env.BREVO_API_KEY ?? "").trim();
@@ -13,6 +19,7 @@ interface VerificationEmailInput {
   departDate: string;
   targetPriceInr: number | null;
   notifyOnDrop: boolean;
+  preferredTimeWindow?: TimeWindow;
   verifyUrl: string;
 }
 
@@ -63,6 +70,8 @@ export async function sendVerificationEmail(
 ): Promise<VerificationEmailResult> {
   const apiKey = (process.env.BREVO_API_KEY ?? "").trim();
   const senderEmail = (process.env.BREVO_SENDER_EMAIL ?? "").trim();
+  const replyToEmail =
+    (process.env.BREVO_REPLY_TO_EMAIL ?? "").trim() || CONTACT_EMAIL;
   if (!apiKey || !senderEmail) {
     return { ok: false, error: "missing_brevo_env" };
   }
@@ -72,9 +81,13 @@ export async function sendVerificationEmail(
   const originCity = getAirportCityName(origin);
   const destCity = getAirportCityName(destination);
   const readableDate = formatReadableDate(input.departDate);
+  const prefWindow = normalizeTimeWindow(input.preferredTimeWindow);
   const rules: string[] = [];
   if (input.targetPriceInr !== null) {
     rules.push(`Target price: ₹${input.targetPriceInr.toLocaleString("en-IN")}`);
+  }
+  if (prefWindow !== "ANY") {
+    rules.push(`Preferred time: ${formatTimeWindowForEmail(prefWindow)}`);
   }
   if (input.notifyOnDrop) {
     rules.push("10%+ drops and lowest prices");
@@ -137,6 +150,7 @@ export async function sendVerificationEmail(
       },
       body: JSON.stringify({
         sender: { name: "AviaLedger Alerts", email: senderEmail },
+        replyTo: { name: "AviaLedger Support", email: replyToEmail },
         to: [{ email: input.toEmail }],
         subject,
         htmlContent,
