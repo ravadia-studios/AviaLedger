@@ -392,6 +392,7 @@ export function HomePageClient() {
     setViewScope,
     hasPersonalWatchlist,
     formatFare,
+    formatRouteFare,
     copyWatchlistShareUrl,
     showNotice,
   } = usePersonalization();
@@ -980,10 +981,19 @@ export function HomePageClient() {
                   </div>
 
                   {(() => {
+                    const featCurr = featuredRoute.currency || "INR";
+                    const featCurPrice =
+                      featuredRoute.currentPriceLocal ??
+                      featuredMetrics.currentBestInterval?.priceLocal ??
+                      featuredMetrics.currentPriceInr;
+                    const featLow =
+                      featuredRoute.slot5LowLocal ?? featuredRoute.slot5LowInr;
+                    const featHigh =
+                      featuredRoute.slot5HighLocal ?? featuredRoute.slot5HighInr;
                     const v = computePriceVerdict(
-                      featuredMetrics.currentPriceInr,
-                      featuredRoute.slot5LowInr,
-                      featuredRoute.slot5HighInr
+                      featCurPrice,
+                      featLow,
+                      featHigh
                     );
                     return (
                       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -993,18 +1003,19 @@ export function HomePageClient() {
                               <span className="shimmer-bar inline-block h-10 w-36 rounded-lg align-middle" />
                             ) : (
                               <AnimatedCurrency
-                                value={featuredMetrics.currentPriceInr}
+                                value={featCurPrice}
+                                sourceCurrency={featCurr}
                               />
                             )}
                           </div>
                           <div className="text-xs text-[#A89C8E] tabular-nums">
-                            Typical: {formatFare(featuredRoute.slot5LowInr)} –{" "}
-                            {formatFare(featuredRoute.slot5HighInr)}
+                            Typical: {formatRouteFare(featLow, featCurr)} –{" "}
+                            {formatRouteFare(featHigh, featCurr)}
                           </div>
                           {getPersonalTarget(featuredRoute.slug) !== null && (
                             <div className="text-[11px] font-medium text-[#E6C999] tabular-nums">
                               Your target:{" "}
-                              {formatFare(getPersonalTarget(featuredRoute.slug)!)}
+                              {formatRouteFare(getPersonalTarget(featuredRoute.slug)!, featCurr)}
                             </div>
                           )}
                         </div>
@@ -1019,7 +1030,9 @@ export function HomePageClient() {
                       intervals={featuredIntervals}
                       sparklinePoints={featuredRoute.sparklinePoints}
                       sparklineDaysToDepart={featuredRoute.sparklineDaysToDepart}
-                      formatFare={formatFare}
+                      formatFare={(val) =>
+                        formatRouteFare(val, featuredRoute.currency || "INR")
+                      }
                     />
                   </div>
 
@@ -1380,7 +1393,12 @@ export function HomePageClient() {
                         ) : (
                           <>
                             <div className="text-sm font-semibold tabular-nums text-[#F6F1E9]">
-                              {formatFare(m.currentPriceInr)}
+                              {formatRouteFare(
+                                route.currentPriceLocal ??
+                                  m.currentBestInterval?.priceLocal ??
+                                  m.currentPriceInr,
+                                route.currency || "INR"
+                              )}
                             </div>
                             <div className="mt-0.5 flex items-center justify-end gap-1 text-[10px]">
                               <TrendChip pct={m.pctVsTypical} />
@@ -1392,7 +1410,11 @@ export function HomePageClient() {
 
                     {getPersonalTarget(route.slug) !== null && (
                       <div className="text-[10px] font-medium text-[#E6C999] tabular-nums">
-                        Your target: {formatFare(getPersonalTarget(route.slug)!)}
+                        Your target:{" "}
+                        {formatRouteFare(
+                          getPersonalTarget(route.slug)!,
+                          route.currency || "INR"
+                        )}
                       </div>
                     )}
 
@@ -1849,28 +1871,31 @@ export function HomePageClient() {
                     const originCity = getAirportCityName(route.origin);
                     const destCity = getAirportCityName(route.destination);
                     const countdown = formatDepartureCountdown(route.departDate);
+                    const routeCurr = route.currency || "INR";
+                    const curPrice =
+                      route.currentPriceLocal ??
+                      metrics.currentBestInterval?.priceLocal ??
+                      metrics.currentPriceInr;
                     const low =
+                      route.historicalLowLocal ??
                       route.historicalLowInr ??
                       metrics.lowestWindow?.priceInr ??
-                      metrics.currentPriceInr;
+                      curPrice;
                     const high =
+                      route.historicalHighLocal ??
                       route.historicalHighInr ??
-                      Math.max(metrics.currentPriceInr, low);
+                      Math.max(curPrice, low);
                     const hasRange = high > low;
                     const markerPct = hasRange
                       ? Math.max(
                           0,
-                          Math.min(
-                            100,
-                            ((metrics.currentPriceInr - low) / (high - low)) *
-                              100
-                          )
+                          Math.min(100, ((curPrice - low) / (high - low)) * 100)
                         )
                       : 0;
                     const verdict = computePriceVerdict(
-                      metrics.currentPriceInr,
-                      route.slot5LowInr,
-                      route.slot5HighInr
+                      curPrice,
+                      route.slot5LowLocal ?? route.slot5LowInr,
+                      route.slot5HighLocal ?? route.slot5HighInr
                     );
                     const watched = isWatched(route.slug);
                     const personalTarget = getPersonalTarget(route.slug);
@@ -1921,7 +1946,7 @@ export function HomePageClient() {
                                 </span>
                                 {personalTarget !== null && (
                                   <span className="rounded-full border border-[#E6C999]/25 bg-[#E6C999]/10 px-2 py-0.5 text-[10px] font-medium text-[#E6C999] tabular-nums">
-                                    Your target: {formatFare(personalTarget)}
+                                    Your target: {formatRouteFare(personalTarget, routeCurr)}
                                   </span>
                                 )}
                               </div>
@@ -1948,7 +1973,7 @@ export function HomePageClient() {
                           <div className="flex items-center justify-end gap-2">
                             <TrendChip pct={metrics.pctVsTypical} />
                             <span className="text-sm font-semibold tabular-nums text-[#F6F1E9]">
-                              {formatFare(metrics.currentPriceInr)}
+                              {formatRouteFare(curPrice, routeCurr)}
                             </span>
                           </div>
                           <div className="mt-1 text-[11px] text-[#74685C]">
@@ -1968,14 +1993,14 @@ export function HomePageClient() {
                                 />
                               </div>
                               <div className="mt-2 flex items-center justify-between text-[10px] tabular-nums text-[#A89C8E]">
-                                <span>Low {formatFare(low)}</span>
-                                <span>High {formatFare(high)}</span>
+                                <span>Low {formatRouteFare(low, routeCurr)}</span>
+                                <span>High {formatRouteFare(high, routeCurr)}</span>
                               </div>
                             </div>
                           ) : (
                             <div>
                               <span className="inline-flex items-center rounded-full border border-[#E8D6B3]/[0.12] bg-[#221B15] px-2.5 py-0.5 text-[10px] font-medium text-[#E6C999] tabular-nums">
-                                Baseline recorded · {formatFare(low)}
+                                Baseline recorded · {formatRouteFare(low, routeCurr)}
                               </span>
                               <div className="mt-1 text-[10px] text-[#74685C]">
                                 Waiting for next price change
@@ -2066,10 +2091,15 @@ export function HomePageClient() {
               const originCity = getAirportCityName(route.origin);
               const destCity = getAirportCityName(route.destination);
               const countdown = formatDepartureCountdown(route.departDate);
+              const mobCurr = route.currency || "INR";
+              const mobPrice =
+                route.currentPriceLocal ??
+                metrics.currentBestInterval?.priceLocal ??
+                metrics.currentPriceInr;
               const verdict = computePriceVerdict(
-                metrics.currentPriceInr,
-                route.slot5LowInr,
-                route.slot5HighInr
+                mobPrice,
+                route.slot5LowLocal ?? route.slot5LowInr,
+                route.slot5HighLocal ?? route.slot5HighInr
               );
               const watched = isWatched(route.slug);
               const personalTarget = getPersonalTarget(route.slug);
@@ -2117,14 +2147,14 @@ export function HomePageClient() {
                         </div>
                         {personalTarget !== null && (
                           <div className="mt-1 text-[10px] font-medium text-[#E6C999] tabular-nums">
-                            Your target: {formatFare(personalTarget)}
+                            Your target: {formatRouteFare(personalTarget, mobCurr)}
                           </div>
                         )}
                       </div>
                     </div>
                     <div className="text-right shrink-0">
                       <div className="text-base font-semibold tabular-nums text-[#F6F1E9]">
-                        {formatFare(metrics.currentPriceInr)}
+                        {formatRouteFare(mobPrice, mobCurr)}
                       </div>
                       <TrendChip pct={metrics.pctVsTypical} />
                     </div>

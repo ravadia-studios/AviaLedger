@@ -28,6 +28,8 @@ export interface DailyFlightOption {
   stops: number;
   layoverSummary: string | null;
   priceInr: number;
+  priceLocal?: number;
+  currency?: string;
   isBest: boolean;
   flightKey: string;
 }
@@ -136,7 +138,12 @@ export function sanitizeDailyFlights(raw: unknown): DailyFlightOption[] {
     if (!item || typeof item !== "object") continue;
     const rec = item as Record<string, unknown>;
     const priceInr = Math.round(Number(rec.priceInr ?? 0));
-    if (!Number.isFinite(priceInr) || priceInr <= 0) continue;
+    const rawLocal = Number(rec.priceLocal ?? 0);
+    const priceLocal =
+      Number.isFinite(rawLocal) && rawLocal > 0 ? Math.round(rawLocal) : priceInr;
+    const currency =
+      String(rec.currency ?? "INR").trim().toUpperCase().slice(0, 3) || "INR";
+    if ((!Number.isFinite(priceInr) || priceInr <= 0) && priceLocal <= 0) continue;
 
     const airlineCode = String(rec.airlineCode ?? "").trim().toUpperCase().slice(0, 8);
     const airlineName = String(rec.airlineName ?? airlineCode).trim() || airlineCode;
@@ -178,7 +185,9 @@ export function sanitizeDailyFlights(raw: unknown): DailyFlightOption[] {
       durationMin,
       stops,
       layoverSummary,
-      priceInr,
+      priceInr: priceInr > 0 ? priceInr : priceLocal,
+      priceLocal,
+      currency,
       isBest,
       flightKey,
     });

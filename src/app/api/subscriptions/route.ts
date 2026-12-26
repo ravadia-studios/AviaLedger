@@ -4,6 +4,10 @@ import { ensureDatabaseReady } from "@/lib/db/bootstrap";
 import { getSql } from "@/lib/db/neon";
 import { isBrevoConfigured, sendVerificationEmail } from "@/lib/email/brevo";
 import { normalizeTimeWindow } from "@/lib/flights";
+import {
+  convertCurrency,
+  getTargetBoundsForCurrency,
+} from "@/lib/regions";
 
 export const dynamic = "force-dynamic";
 
@@ -63,7 +67,10 @@ export async function POST(request: NextRequest) {
   // 2. Strict input validation
   const routeId = String(input.routeId ?? "").trim();
   const email = String(input.email ?? "").trim().toLowerCase();
-  const rawTarget = input.targetPriceInr;
+  const rawTarget =
+    input.targetPriceLocal !== undefined
+      ? input.targetPriceLocal
+      : input.targetPriceInr;
   const notifyOnDrop =
     typeof input.notifyOnDrop === "boolean" ? input.notifyOnDrop : true;
   const preferredTimeWindow = normalizeTimeWindow(input.preferredTimeWindow);
@@ -82,21 +89,21 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  let targetPriceInr: number | null = null;
+  let parsedRawTarget: number | null = null;
   if (rawTarget === null || rawTarget === undefined || rawTarget === "") {
-    targetPriceInr = null;
+    parsedRawTarget = null;
   } else if (
     typeof rawTarget === "number" &&
     Number.isInteger(rawTarget) &&
-    rawTarget >= 500 &&
-    rawTarget <= 500000
+    rawTarget >= 1 &&
+    rawTarget <= 3000000
   ) {
-    targetPriceInr = rawTarget;
+    parsedRawTarget = rawTarget;
   } else {
     return NextResponse.json(
       {
         ok: false,
-        error: "targetPriceInr must be null or an integer between 500 and 500000",
+        error: "Please enter a valid whole-number target price.",
       },
       { status: 400 }
     );
@@ -192,7 +199,7 @@ export async function POST(request: NextRequest) {
 
     // 6. Verify route exists
     const routeRows = await sql`
-      SELECT route_id, origin, destination, depart_date
+      SELECT route_id, origin, destination, depart_date, currency
       FROM tracked_routes
       WHERE route_id = ${routeId}
       LIMIT 1
@@ -208,6 +215,26 @@ export async function POST(request: NextRequest) {
     const origin = String(routeRow.origin ?? "").trim().toUpperCase();
     const destination = String(routeRow.destination ?? "").trim().toUpperCase();
     const departDate = toDateOnly(routeRow.depart_date);
+    const routeCurrency =
+      String(routeRow.currency ?? "INR").trim().toUpperCase() || "INR";
+
+    let targetPriceLocal: number | null = parsedRawTarget;
+    if (targetPriceLocal !== null) {
+      const bounds = getTargetBoundsForCurrency(routeCurrency);
+      if (targetPriceLocal < bounds.min || targetPriceLocal > bounds.max) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: `Target price in ${routeCurrency} must be between ${bounds.min} and ${bounds.max}.`,
+          },
+          { status: 400 }
+        );
+      }
+    }
+    const targetPriceInr =
+      targetPriceLocal !== null
+        ? convertCurrency(targetPriceLocal, routeCurrency, "INR")
+        : null;
 
     // 7. Single-use verification token
     const verificationToken = crypto.randomBytes(24).toString("hex");
@@ -230,6 +257,8 @@ export async function POST(request: NextRequest) {
           route_id,
           email,
           target_price_inr,
+          target_price_local,
+          currency,
           notify_on_drop,
           preferred_time_window,
           unsubscribe_token,
@@ -238,6 +267,7 @@ export async function POST(request: NextRequest) {
           verification_token,
           verification_sent_at,
           pending_target_price_inr,
+          pending_target_price_local,
           pending_notify_on_drop,
           pending_time_window,
           created_at,
@@ -247,6 +277,8 @@ export async function POST(request: NextRequest) {
           ${routeId},
           ${email},
           ${targetPriceInr},
+          ${targetPriceLocal},
+          ${routeCurrency},
           ${notifyOnDrop},
           ${preferredTimeWindow},
           ${unsubscribeToken},
@@ -254,6 +286,7 @@ export async function POST(request: NextRequest) {
           NULL,
           ${verificationToken},
           NOW(),
+          NULL,
           NULL,
           NULL,
           NULL,
@@ -271,6 +304,8 @@ export async function POST(request: NextRequest) {
         await sql`
           UPDATE route_alert_subscriptions
           SET pending_target_price_inr = ${targetPriceInr},
+              pending_target_price_local = ${targetPriceLocal},
+              currency = ${routeCurrency},
               pending_notify_on_drop = ${notifyOnDrop},
               pending_time_window = ${preferredTimeWindow},
               verification_token = ${verificationToken},
@@ -283,9 +318,12 @@ export async function POST(request: NextRequest) {
           UPDATE route_alert_subscriptions
           SET is_active = FALSE,
               target_price_inr = ${targetPriceInr},
+              target_price_local = ${targetPriceLocal},
+              currency = ${routeCurrency},
               notify_on_drop = ${notifyOnDrop},
               preferred_time_window = ${preferredTimeWindow},
               pending_target_price_inr = NULL,
+              pending_target_price_local = NULL,
               pending_notify_on_drop = NULL,
               pending_time_window = NULL,
               verification_token = ${verificationToken},
@@ -303,7 +341,7 @@ export async function POST(request: NextRequest) {
       VALUES (${rlId}, ${ipHash}, ${emailHash}, NOW())
     `;
 
-    // 10. Build verification URL and send Brevo email
+    // 10. Build verification URL and send email
     const appBase = (
       process.env.NEXT_PUBLIC_APP_URL || "https://avialedger.vercel.app"
     ).replace(/\/+$/, "");
@@ -315,6 +353,8 @@ export async function POST(request: NextRequest) {
       destination,
       departDate,
       targetPriceInr,
+      targetPriceLocal,
+      currency: routeCurrency,
       notifyOnDrop,
       preferredTimeWindow,
       verifyUrl,

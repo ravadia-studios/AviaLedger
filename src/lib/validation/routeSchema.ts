@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { normalizeRouteKey } from "@/lib/format";
+import { SUPPORTED_ROUTE_CURRENCIES } from "@/lib/regions";
 
 export const addRouteSchema = z
   .object({
@@ -7,12 +7,12 @@ export const addRouteSchema = z
       .string()
       .trim()
       .toUpperCase()
-      .regex(/^[A-Z]{3}$/, "Enter a valid 3-letter IATA code (e.g., DEL)"),
+      .regex(/^[A-Z]{3}$/, "Enter a valid 3-letter airport code (e.g., DEL)"),
     destination: z
       .string()
       .trim()
       .toUpperCase()
-      .regex(/^[A-Z]{3}$/, "Enter a valid 3-letter IATA code (e.g., BOM)"),
+      .regex(/^[A-Z]{3}$/, "Enter a valid 3-letter airport code (e.g., BOM)"),
     departDate: z
       .string()
       .trim()
@@ -22,6 +22,17 @@ export const addRouteSchema = z
         return !Number.isNaN(selected.getTime()) && selected.getTime() > Date.now();
       }, "Departure date must be in the future"),
     stopsBucket: z.enum(["ANY", "NONSTOP", "ONE_STOP"]),
+    posCountry: z
+      .string()
+      .trim()
+      .toUpperCase()
+      .regex(/^[A-Z]{2}$/, "Invalid region code")
+      .optional()
+      .default("IN"),
+    currency: z
+      .enum(SUPPORTED_ROUTE_CURRENCIES)
+      .optional()
+      .default("INR"),
     targetPriceInr: z
       .preprocess(
         (val) => {
@@ -30,10 +41,24 @@ export const addRouteSchema = z
           return Number.isNaN(num) ? val : num;
         },
         z
-          .number({ invalid_type_error: "Enter a numeric INR amount" })
-          .int("Target price must be a whole rupee amount")
-          .min(500, "Minimum target price is ₹500")
-          .max(500000, "Maximum target price is ₹5,00,000")
+          .number({ invalid_type_error: "Enter a valid target amount" })
+          .int("Target price must be a whole number")
+          .min(1, "Enter a valid target price")
+          .max(3000000, "Target price is too high")
+          .optional()
+      ),
+    targetPriceLocal: z
+      .preprocess(
+        (val) => {
+          if (val === "" || val === null || val === undefined) return undefined;
+          const num = Number(val);
+          return Number.isNaN(num) ? val : num;
+        },
+        z
+          .number({ invalid_type_error: "Enter a valid target amount" })
+          .int("Target price must be a whole number")
+          .min(1, "Enter a valid target price")
+          .max(3000000, "Target price is too high")
           .optional()
       ),
   })
@@ -43,12 +68,7 @@ export const addRouteSchema = z
   })
   .transform((data) => ({
     ...data,
-    routeKey: normalizeRouteKey(
-      data.origin,
-      data.destination,
-      data.departDate,
-      data.stopsBucket
-    ),
+    routeKey: `${data.origin}-${data.destination}:${data.departDate}:${data.stopsBucket}:ECONOMY:${data.posCountry}:${data.currency}`,
   }));
 
 export type AddRouteFormValues = z.input<typeof addRouteSchema>;

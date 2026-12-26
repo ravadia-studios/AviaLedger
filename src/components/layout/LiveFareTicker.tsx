@@ -13,7 +13,8 @@ interface TickerItem {
   destination: string;
   kind: "live" | "ready";
   watched: boolean;
-  priceInr?: number;
+  priceLocal?: number;
+  currency?: string;
   verdictLabel?: string;
   toneColor?: string;
   slug?: string;
@@ -22,7 +23,7 @@ interface TickerItem {
 
 export function LiveFareTicker() {
   const { routes, metricsByRouteId, openAddModal } = useRoutes();
-  const { country, regionProfile, isWatched, formatFare } = usePersonalization();
+  const { country, regionProfile, isWatched, formatRouteFare } = usePersonalization();
 
   const items = useMemo<TickerItem[]>(() => {
     const ranked = rankRoutesForCountry(routes, country);
@@ -43,11 +44,16 @@ export function LiveFareTicker() {
 
     const liveItems: TickerItem[] = orderedLive.map((route) => {
       const m = metricsByRouteId.get(route.routeId);
-      const price = m?.currentPriceInr ?? route.slot5TypicalInr;
+      const priceLocal =
+        route.currentPriceLocal ??
+        m?.currentBestInterval?.priceLocal ??
+        m?.currentPriceInr ??
+        route.slot5TypicalLocal ??
+        route.slot5TypicalInr;
       const verdict = computePriceVerdict(
-        price,
-        route.slot5LowInr,
-        route.slot5HighInr
+        priceLocal,
+        route.slot5LowLocal ?? route.slot5LowInr,
+        route.slot5HighLocal ?? route.slot5HighInr
       );
       const toneColor =
         verdict.tone === "emerald"
@@ -61,7 +67,8 @@ export function LiveFareTicker() {
         destination: route.destination,
         kind: "live",
         watched: isWatched(route.slug),
-        priceInr: price,
+        priceLocal,
+        currency: route.currency || "INR",
         verdictLabel: verdict.label,
         toneColor,
         slug: route.slug,
@@ -119,7 +126,7 @@ export function LiveFareTicker() {
                   {item.destination}
                 </span>
                 <span className="tabular-nums font-medium text-[#E6C999]">
-                  {formatFare(item.priceInr ?? 0)}
+                  {formatRouteFare(item.priceLocal ?? 0, item.currency)}
                 </span>
                 <span className={item.toneColor}>{item.verdictLabel}</span>
               </Link>

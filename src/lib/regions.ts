@@ -256,3 +256,148 @@ export function getDefaultTrackingDateIso(daysAhead = 35): string {
   const d = String(dt.getUTCDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
+
+export const SUPPORTED_ROUTE_CURRENCIES = [
+  "INR",
+  "USD",
+  "GBP",
+  "EUR",
+  "AED",
+  "SGD",
+] as const;
+
+export const CURRENCY_RATES_PER_INR: Record<string, number> = {
+  INR: 1,
+  AED: 0.0435,
+  SGD: 0.0158,
+  USD: 0.0118,
+  GBP: 0.0094,
+  EUR: 0.0109,
+  AUD: 0.0185,
+  CAD: 0.0165,
+  JPY: 1.78,
+};
+
+export const CURRENCY_SYMBOLS: Record<string, string> = {
+  INR: "₹",
+  USD: "$",
+  GBP: "£",
+  EUR: "€",
+  AED: "AED ",
+  SGD: "S$",
+  AUD: "A$",
+  CAD: "C$",
+  JPY: "¥",
+};
+
+export const CURRENCY_TARGET_BOUNDS: Record<
+  string,
+  { min: number; max: number; step: number; placeholder: string }
+> = {
+  INR: { min: 500, max: 500000, step: 50, placeholder: "e.g. 5500" },
+  USD: { min: 10, max: 20000, step: 5, placeholder: "e.g. 180" },
+  GBP: { min: 8, max: 15000, step: 5, placeholder: "e.g. 140" },
+  EUR: { min: 10, max: 20000, step: 5, placeholder: "e.g. 160" },
+  AED: { min: 40, max: 80000, step: 10, placeholder: "e.g. 650" },
+  SGD: { min: 15, max: 25000, step: 10, placeholder: "e.g. 240" },
+  AUD: { min: 15, max: 25000, step: 10, placeholder: "e.g. 260" },
+  CAD: { min: 15, max: 25000, step: 10, placeholder: "e.g. 240" },
+  JPY: { min: 1500, max: 3000000, step: 500, placeholder: "e.g. 25000" },
+};
+
+const POS_COUNTRY_LABELS: Record<string, string> = {
+  IN: "India",
+  US: "United States",
+  GB: "United Kingdom",
+  UK: "United Kingdom",
+  EU: "Europe",
+  DE: "Germany",
+  FR: "France",
+  NL: "Netherlands",
+  ES: "Spain",
+  IT: "Italy",
+  IE: "Ireland",
+  AT: "Austria",
+  BE: "Belgium",
+  PT: "Portugal",
+  FI: "Finland",
+  AE: "UAE",
+  SA: "Saudi Arabia",
+  QA: "Qatar",
+  OM: "Oman",
+  KW: "Kuwait",
+  BH: "Bahrain",
+  SG: "Singapore",
+  MY: "Malaysia",
+  TH: "Thailand",
+  AU: "Australia",
+  CA: "Canada",
+  JP: "Japan",
+};
+
+export function getCurrencySymbol(currency: string | null | undefined): string {
+  const code = String(currency ?? "INR").trim().toUpperCase();
+  return CURRENCY_SYMBOLS[code] ?? `${code} `;
+}
+
+export function getCountryDisplayName(posCountry: string | null | undefined): string {
+  const code = String(posCountry ?? "IN").trim().toUpperCase().slice(0, 2);
+  return POS_COUNTRY_LABELS[code] ?? code;
+}
+
+export function getTargetBoundsForCurrency(currency: string | null | undefined): {
+  min: number;
+  max: number;
+  step: number;
+  placeholder: string;
+} {
+  const code = String(currency ?? "INR").trim().toUpperCase();
+  return CURRENCY_TARGET_BOUNDS[code] ?? CURRENCY_TARGET_BOUNDS.USD;
+}
+
+/**
+ * Converts a fare from any source currency into any target currency.
+ * Returns `amount` untouched (zero rounding drift) when currencies match.
+ */
+export function convertCurrency(
+  amount: number,
+  fromCurrency: string | null | undefined,
+  toCurrency: string | null | undefined,
+  liveRatesPerInr?: Record<string, number>
+): number {
+  if (!Number.isFinite(amount)) return 0;
+  const from = String(fromCurrency ?? "INR").trim().toUpperCase() || "INR";
+  const to = String(toCurrency ?? "INR").trim().toUpperCase() || "INR";
+  if (from === to) return Math.round(amount);
+
+  const fromRate =
+    liveRatesPerInr?.[from] && liveRatesPerInr[from] > 0
+      ? liveRatesPerInr[from]
+      : CURRENCY_RATES_PER_INR[from];
+  const toRate =
+    liveRatesPerInr?.[to] && liveRatesPerInr[to] > 0
+      ? liveRatesPerInr[to]
+      : CURRENCY_RATES_PER_INR[to];
+
+  if (!fromRate || !toRate || fromRate <= 0 || toRate <= 0) {
+    return Math.round(amount);
+  }
+  const amountInInr = from === "INR" ? amount : amount / fromRate;
+  return Math.round(amountInInr * toRate);
+}
+
+/**
+ * Formats an integer fare in its native currency symbol without conversion.
+ */
+export function formatNativePrice(
+  amount: number,
+  currency: string | null | undefined
+): string {
+  const code = String(currency ?? "INR").trim().toUpperCase() || "INR";
+  const rounded = Math.round(Number.isFinite(amount) ? amount : 0);
+  if (code === "INR") {
+    return `₹${rounded.toLocaleString("en-IN")}`;
+  }
+  const symbol = getCurrencySymbol(code);
+  return `${symbol}${rounded.toLocaleString("en-US")}`;
+}

@@ -232,13 +232,15 @@ export function SpotlightCard({
  */
 export function AnimatedCurrency({
   value,
+  sourceCurrency = "INR",
   className = "",
 }: {
   value: number;
+  sourceCurrency?: string;
   className?: string;
 }) {
   const reduced = usePrefersReducedMotion();
-  const { formatFare } = usePersonalization();
+  const { formatRouteFare } = usePersonalization();
   const [display, setDisplay] = useState(value);
   const prevRef = useRef(0);
 
@@ -271,7 +273,7 @@ export function AnimatedCurrency({
 
   return (
     <span className={`tabular-nums ${className}`}>
-      {formatFare(Math.round(display))}
+      {formatRouteFare(Math.round(display), sourceCurrency)}
     </span>
   );
 }

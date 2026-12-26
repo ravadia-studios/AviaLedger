@@ -65,7 +65,7 @@ interface RoutesContextValue {
   loadedDetailSlugs: Set<string>;
   refreshSummary: (force?: boolean) => Promise<void>;
   loadFullData: (force?: boolean) => Promise<void>;
-  loadRouteDetail: (slug: string, force?: boolean) => Promise<void>;
+  loadRouteDetail: (slug: string, force?: boolean, posCountry?: string) => Promise<void>;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   isAddModalOpen: boolean;
@@ -279,22 +279,26 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
   );
 
   const loadRouteDetail = useCallback(
-    async (slug: string, force = false) => {
+    async (slug: string, force = false, posCountry?: string) => {
       const normalized = slug.trim().toLowerCase();
       if (!normalized) return;
+      const cacheKey = posCountry ? `${normalized}:${posCountry.toUpperCase()}` : normalized;
       if (
         !force &&
-        (hasFullIntervals || loadedDetailSlugsRef.current.has(normalized))
+        (hasFullIntervals || loadedDetailSlugsRef.current.has(cacheKey))
       ) {
         return;
       }
-      const inflight = detailInFlightRef.current.get(normalized);
+      const inflight = detailInFlightRef.current.get(cacheKey);
       if (inflight) return inflight;
 
+      const query = posCountry
+        ? `slug=${encodeURIComponent(normalized)}&pos=${encodeURIComponent(posCountry.toUpperCase())}`
+        : `slug=${encodeURIComponent(normalized)}`;
       const promise = (async () => {
         try {
           const res = await fetch(
-            `/api/routes?slug=${encodeURIComponent(normalized)}`,
+            `/api/routes?${query}`,
             { cache: "no-store" }
           );
           if (!res.ok) return;
@@ -334,6 +338,7 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
                 return [...kept, ...data.intervals!];
               });
             }
+            loadedDetailSlugsRef.current.add(cacheKey);
             loadedDetailSlugsRef.current.add(normalized);
             setLoadedDetailSlugs(new Set(loadedDetailSlugsRef.current));
           }
@@ -343,11 +348,11 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
         } catch {
           // Keep current state on transient error
         } finally {
-          detailInFlightRef.current.delete(normalized);
+          detailInFlightRef.current.delete(cacheKey);
         }
       })();
 
-      detailInFlightRef.current.set(normalized, promise);
+      detailInFlightRef.current.set(cacheKey, promise);
       return promise;
     },
     [hasFullIntervals]

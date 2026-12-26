@@ -6,7 +6,10 @@ import { PlaneTakeoff, X } from "lucide-react";
 import { useRoutes } from "@/components/providers/RoutesProvider";
 import { usePersonalization } from "@/components/providers/PersonalizationProvider";
 import { getSuggestedRouteForCountry } from "@/lib/geo";
-import { getDefaultTrackingDateIso } from "@/lib/regions";
+import {
+  getDefaultTrackingDateIso,
+  getTargetBoundsForCurrency,
+} from "@/lib/regions";
 import { AirportCombobox } from "@/components/ui/AirportCombobox";
 import { DatePicker } from "@/components/ui/DatePicker";
 import { addRouteSchema } from "@/lib/validation/routeSchema";
@@ -24,16 +27,23 @@ export function AddRouteModal({
   const router = useRouter();
   const { routes, isAddModalOpen, addModalPrefill, closeAddModal, addRoute } =
     useRoutes();
-  const { country, regionKey, isConvertedCurrency, formatFare, addWatched, setPersonalTarget } =
-    usePersonalization();
+  const {
+    country,
+    countryName,
+    currency,
+    regionKey,
+    addWatched,
+    setPersonalTarget,
+  } = usePersonalization();
 
   const [origin, setOrigin] = useState("DEL");
   const [destination, setDestination] = useState("GOI");
   const [departDate, setDepartDate] = useState(DEFAULT_DEPART_DATE);
   const [stopsBucket, setStopsBucket] = useState<StopsBucket>("NONSTOP");
-  const [targetPriceInr, setTargetPriceInr] = useState("");
+  const [targetPriceLocal, setTargetPriceLocal] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const targetBounds = getTargetBoundsForCurrency(currency);
 
   useEffect(() => {
     if (!isAddModalOpen) return;
@@ -74,7 +84,10 @@ export function AddRouteModal({
       destination,
       departDate,
       stopsBucket,
-      targetPriceInr: targetPriceInr.trim() === "" ? undefined : targetPriceInr,
+      posCountry: country,
+      currency,
+      targetPriceLocal:
+        targetPriceLocal.trim() === "" ? undefined : targetPriceLocal,
     });
 
     if (!parsed.success) {
@@ -97,11 +110,13 @@ export function AddRouteModal({
         destination: parsed.data.destination,
         departDate: parsed.data.departDate,
         stopsBucket: parsed.data.stopsBucket,
-        targetPriceInr: parsed.data.targetPriceInr,
+        posCountry: parsed.data.posCountry,
+        currency: parsed.data.currency,
+        targetPriceLocal: parsed.data.targetPriceLocal,
       });
       addWatched(created.slug);
-      if (parsed.data.targetPriceInr) {
-        setPersonalTarget(created.slug, parsed.data.targetPriceInr);
+      if (parsed.data.targetPriceLocal) {
+        setPersonalTarget(created.slug, parsed.data.targetPriceLocal);
       }
       closeAddModal();
       router.push(`/route/${created.slug}`);
@@ -139,8 +154,8 @@ export function AddRouteModal({
               >
                 Track a Flight Route
               </h2>
-              <p className="text-[11px] text-[#A89C8E]">
-                Monitor fares automatically in INR
+              <p className="text-[11px] text-[#E6C999]/90">
+                Tracking real local prices for {countryName} ({currency})
               </p>
             </div>
           </div>
@@ -246,31 +261,23 @@ export function AddRouteModal({
                 htmlFor="route-target"
                 className="block text-[11px] font-medium text-[#A89C8E]"
               >
-                Target Alert Fare (INR, Optional)
+                Target Alert Fare ({currency}, Optional)
               </label>
-              {isConvertedCurrency &&
-                targetPriceInr.trim() !== "" &&
-                Number.isFinite(Number(targetPriceInr)) &&
-                Number(targetPriceInr) > 0 && (
-                  <span className="text-[10px] font-medium tabular-nums text-[#E6C999]">
-                    ≈ {formatFare(Number(targetPriceInr))}
-                  </span>
-                )}
             </div>
             <input
               id="route-target"
               type="number"
-              min={500}
-              max={500000}
-              step={50}
-              value={targetPriceInr}
-              onChange={(e) => setTargetPriceInr(e.target.value)}
-              placeholder="e.g., 4500"
+              min={targetBounds.min}
+              max={targetBounds.max}
+              step={targetBounds.step}
+              value={targetPriceLocal}
+              onChange={(e) => setTargetPriceLocal(e.target.value)}
+              placeholder={targetBounds.placeholder}
               className="glass-input w-full h-10 rounded-lg px-3 font-mono text-sm tabular-nums"
             />
-            {errors.targetPriceInr && (
+            {(errors.targetPriceLocal || errors.targetPriceInr) && (
               <p className="mt-1 text-[11px] text-[#F07167]">
-                {errors.targetPriceInr}
+                {errors.targetPriceLocal || errors.targetPriceInr}
               </p>
             )}
           </div>

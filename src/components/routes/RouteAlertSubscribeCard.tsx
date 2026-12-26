@@ -10,11 +10,17 @@ import {
   type TimeWindow,
 } from "@/lib/flights";
 
+import {
+  formatNativePrice,
+  getTargetBoundsForCurrency,
+} from "@/lib/regions";
+
 interface RouteAlertSubscribeCardProps {
   routeId: string;
   routeSlug?: string;
   origin: string;
   destination: string;
+  routeCurrency?: string;
   selectedTimeWindow?: { window: TimeWindow; seq: number } | null;
 }
 
@@ -29,15 +35,19 @@ export function RouteAlertSubscribeCard({
   routeSlug,
   origin,
   destination,
+  routeCurrency = "INR",
   selectedTimeWindow,
 }: RouteAlertSubscribeCardProps) {
   const {
-    isConvertedCurrency,
-    formatFare,
+    currency: activeCurrency,
+    formatRouteFare,
     addWatched,
     setPersonalTarget,
     getPersonalTarget,
   } = usePersonalization();
+  const nativeCurrency = String(routeCurrency || "INR").trim().toUpperCase() || "INR";
+  const targetBounds = getTargetBoundsForCurrency(nativeCurrency);
+  const isCrossCurrency = nativeCurrency !== activeCurrency;
 
   const [email, setEmail] = useState("");
   const [targetInput, setTargetInput] = useState("");
@@ -80,8 +90,10 @@ export function RouteAlertSubscribeCard({
     const trimmedTarget = targetInput.trim();
     if (trimmedTarget !== "") {
       const n = Number(trimmedTarget);
-      if (!Number.isInteger(n) || n < 500 || n > 500000) {
-        setError("Target price must be between ₹500 and ₹5,00,000.");
+      if (!Number.isInteger(n) || n < targetBounds.min || n > targetBounds.max) {
+        setError(
+          `Target price must be between ${formatNativePrice(targetBounds.min, nativeCurrency)} and ${formatNativePrice(targetBounds.max, nativeCurrency)}.`
+        );
         return;
       }
       parsedTarget = n;
@@ -95,7 +107,9 @@ export function RouteAlertSubscribeCard({
         body: JSON.stringify({
           routeId,
           email: trimmedEmail,
-          targetPriceInr: parsedTarget,
+          targetPriceLocal: parsedTarget,
+          targetPriceInr: nativeCurrency === "INR" ? parsedTarget : null,
+          currency: nativeCurrency,
           notifyOnDrop,
           preferredTimeWindow,
           website,
@@ -191,27 +205,27 @@ export function RouteAlertSubscribeCard({
                 htmlFor="sub-target"
                 className="block text-xs font-medium text-[#F6F1E9]"
               >
-                Target price in INR{" "}
+                Target price in {nativeCurrency}{" "}
                 <span className="font-normal text-[#74685C]">(optional)</span>
               </label>
-              {isConvertedCurrency &&
+              {isCrossCurrency &&
                 targetInput.trim() !== "" &&
                 Number.isFinite(Number(targetInput)) &&
-                Number(targetInput) >= 500 && (
+                Number(targetInput) >= targetBounds.min && (
                   <span className="text-[11px] font-medium tabular-nums text-[#E6C999]">
-                    ≈ {formatFare(Number(targetInput))}
+                    ≈ {formatRouteFare(Number(targetInput), nativeCurrency)}
                   </span>
                 )}
             </div>
             <input
               id="sub-target"
               type="number"
-              min={500}
-              max={500000}
+              min={targetBounds.min}
+              max={targetBounds.max}
               step={1}
               value={targetInput}
               onChange={(e) => setTargetInput(e.target.value)}
-              placeholder="e.g. 5500"
+              placeholder={targetBounds.placeholder}
               className="glass-input h-10 w-full rounded-xl px-3.5 text-xs tabular-nums"
             />
           </div>

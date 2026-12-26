@@ -15,6 +15,7 @@ import {
 import { getSql } from "@/lib/db/neon";
 import { addRouteSchema } from "@/lib/validation/routeSchema";
 import { sanitizeDailyFlights } from "@/lib/flights";
+import { convertCurrency } from "@/lib/regions";
 import type { PollRun, PriceInterval, TrackedRoute } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -109,24 +110,34 @@ function enrichRoutesWithStats(
 
     const best = activeCheapest ?? latest;
     const currentPriceInr = best ? best.priceInr : route.slot5TypicalInr;
+    const currentPriceLocal = best
+      ? (best.priceLocal ?? best.priceInr)
+      : (route.slot5TypicalLocal ?? route.slot5TypicalInr);
+    const historicalLowLocal = low ? (low.priceLocal ?? low.priceInr) : null;
+    const historicalHighLocal = high ? (high.priceLocal ?? high.priceInr) : null;
+    const baseTyp =
+      route.slot5TypicalLocal && route.slot5TypicalLocal > 0
+        ? route.slot5TypicalLocal
+        : route.slot5TypicalInr;
+    const baseCur =
+      route.slot5TypicalLocal && route.slot5TypicalLocal > 0
+        ? currentPriceLocal
+        : currentPriceInr;
     const pctVsTypical =
-      route.slot5TypicalInr > 0
-        ? Math.round(
-            ((currentPriceInr - route.slot5TypicalInr) /
-              route.slot5TypicalInr) *
-              1000
-          ) / 10
-        : 0;
+      baseTyp > 0 ? Math.round(((baseCur - baseTyp) / baseTyp) * 1000) / 10 : 0;
 
     const base: TrackedRoute = {
       ...route,
       ...(summaryMode ? { dailyHistory: [] } : {}),
       historicalLowInr: low ? low.priceInr : null,
+      historicalLowLocal,
       historicalLowAt: low ? low.validFrom : null,
       historicalHighInr: high ? high.priceInr : null,
+      historicalHighLocal,
       historicalHighAt: high ? high.validFrom : null,
       lastCheckedAt: lastCheckedByRouteId?.get(route.routeId) ?? null,
       currentPriceInr,
+      currentPriceLocal,
       currentBestAirlineCode: best ? best.airlineCode : null,
       currentBestAirlineName: best ? best.airlineName : null,
       currentBestFlightNumbers: best ? best.flightNumbers : null,
@@ -138,7 +149,7 @@ function enrichRoutesWithStats(
     if (summaryMode) {
       const deduped = dedupeIntervalsByMinute(list);
       const sampled = downsampleSeries(deduped, MAX_SPARKLINE_POINTS);
-      base.sparklinePoints = sampled.map((s) => s.priceInr);
+      base.sparklinePoints = sampled.map((s) => s.priceLocal ?? s.priceInr);
       base.sparklineDaysToDepart = sampled.map((s) => s.daysToDepart);
     }
 
@@ -151,6 +162,7 @@ export async function GET(request: NextRequest) {
   const view = sp.get("view");
   const isSummary = view === "summary" || sp.get("summary") === "1";
   const slugFilter = sp.get("slug")?.trim().toLowerCase() ?? "";
+  const posFilter = sp.get("pos")?.trim().toUpperCase().slice(0, 2) ?? "";
 
   const sql = getSql();
   if (!sql) {
@@ -219,7 +231,10 @@ export async function GET(request: NextRequest) {
             created_at,
             slot5_typical_inr,
             slot5_low_inr,
-            slot5_high_inr
+            slot5_high_inr,
+            slot5_typical_local,
+            slot5_low_local,
+            slot5_high_local
           FROM tracked_routes
           ORDER BY created_at DESC
         `,
@@ -233,6 +248,8 @@ export async function GET(request: NextRequest) {
             stops,
             duration_min,
             price_inr,
+            price_local,
+            currency,
             source_layer,
             is_verified,
             valid_from,
@@ -287,10 +304,21 @@ export async function GET(request: NextRequest) {
         ORDER BY created_at DESC
       `;
 
-      const matchedRow = routeRows.find((row) => {
+      const slugMatches = routeRows.filter((row) => {
         const mapped = mapRouteRow(row as Record<string, unknown>);
         return mapped.slug.toLowerCase() === slugFilter;
       });
+
+      const matchedRow =
+        (posFilter
+          ? slugMatches.find(
+              (row) =>
+                String((row as Record<string, unknown>).pos_country ?? "")
+                  .trim()
+                  .toUpperCase()
+                  .slice(0, 2) === posFilter
+            )
+          : undefined) ?? slugMatches[0];
 
       if (!matchedRow) {
         return NextResponse.json(
@@ -428,7 +456,14 @@ export async function POST(request: Request) {
   const destination = parsed.data.destination.toUpperCase();
   const departDate = parsed.data.departDate;
   const stopsBucket = parsed.data.stopsBucket;
-  const targetPriceInr = parsed.data.targetPriceInr;
+  const posCountry = (parsed.data.posCountry ?? "IN").toUpperCase();
+  const currency = (parsed.data.currency ?? "INR").toUpperCase();
+  const rawTargetLocal =
+    parsed.data.targetPriceLocal ?? parsed.data.targetPriceInr ?? null;
+  const targetPriceInr =
+    rawTargetLocal !== null
+      ? convertCurrency(rawTargetLocal, currency, "INR")
+      : undefined;
 
   const synthetic = buildSyntheticRoute({
     origin,
@@ -443,7 +478,12 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         source: "mock",
-        route: synthetic.route,
+        route: {
+          ...synthetic.route,
+          posCountry,
+          currency,
+          routeKey: parsed.data.routeKey,
+        },
         intervals: synthetic.intervals,
         pollRun: synthetic.pollRun,
       },
@@ -465,8 +505,8 @@ export async function POST(request: Request) {
         AND return_date IS NULL
         AND cabin = ${"ECONOMY"}
         AND stops_bucket = ${stopsBucket}
-        AND currency = ${"INR"}
-        AND pos_country = ${"IN"}
+        AND currency = ${currency}
+        AND pos_country = ${posCountry}
       LIMIT 1
     `;
     const isNewRoute = existingRouteRows.length === 0;
@@ -490,6 +530,23 @@ export async function POST(request: Request) {
       }
     }
 
+    const routeIdToInsert =
+      posCountry === "IN" && currency === "INR"
+        ? synthetic.route.routeId
+        : `${synthetic.route.routeId}-${posCountry.toLowerCase()}-${currency.toLowerCase()}`;
+    const slot5TypLocal =
+      currency === "INR"
+        ? synthetic.route.slot5TypicalInr
+        : convertCurrency(synthetic.route.slot5TypicalInr, "INR", currency);
+    const slot5LowLocal =
+      currency === "INR"
+        ? synthetic.route.slot5LowInr
+        : convertCurrency(synthetic.route.slot5LowInr, "INR", currency);
+    const slot5HighLocal =
+      currency === "INR"
+        ? synthetic.route.slot5HighInr
+        : convertCurrency(synthetic.route.slot5HighInr, "INR", currency);
+
     const upsertedRows = await sql`
       INSERT INTO tracked_routes (
         route_id,
@@ -505,6 +562,9 @@ export async function POST(request: Request) {
         slot5_typical_inr,
         slot5_low_inr,
         slot5_high_inr,
+        slot5_typical_local,
+        slot5_low_local,
+        slot5_high_local,
         slot5_history,
         subscriber_count,
         poll_tier,
@@ -513,19 +573,22 @@ export async function POST(request: Request) {
         consecutive_fails,
         created_at
       ) VALUES (
-        ${synthetic.route.routeId},
+        ${routeIdToInsert},
         ${origin},
         ${destination},
         ${departDate},
         ${null},
         ${"ECONOMY"},
         ${stopsBucket},
-        ${"INR"},
-        ${"IN"},
+        ${currency},
+        ${posCountry},
         ${targetPriceInr ?? null},
         ${synthetic.route.slot5TypicalInr},
         ${synthetic.route.slot5LowInr},
         ${synthetic.route.slot5HighInr},
+        ${slot5TypLocal},
+        ${slot5LowLocal},
+        ${slot5HighLocal},
         ${JSON.stringify(synthetic.route.dailyHistory)}::jsonb,
         ${1},
         ${"STANDARD"},
@@ -592,6 +655,8 @@ export async function POST(request: Request) {
           stops,
           duration_min,
           price_inr,
+          price_local,
+          currency,
           source_layer,
           is_verified,
           valid_from,
@@ -606,6 +671,8 @@ export async function POST(request: Request) {
           ${stopsBucket === "ONE_STOP" ? 1 : 0},
           ${150},
           ${hydratedRoute.slot5TypicalInr},
+          ${hydratedRoute.slot5TypicalLocal ?? slot5TypLocal},
+          ${hydratedRoute.currency},
           ${"slot5_seed"},
           ${false},
           ${nowIso},

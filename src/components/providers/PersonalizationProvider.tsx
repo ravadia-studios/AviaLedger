@@ -28,6 +28,8 @@ import {
   type RegionProfile,
 } from "@/lib/geo";
 import {
+  convertCurrency,
+  formatNativePrice,
   getRegionKey,
   REGION_PROFILES,
   type RegionAviationProfile,
@@ -93,6 +95,8 @@ interface PersonalizationContextValue {
   setRegionPreference: (preset: RegionPreset) => void;
   resetRegionToAuto: () => void;
   formatFare: (amountInr: number) => string;
+  formatRouteFare: (amountLocal: number, sourceCurrency?: string | null) => string;
+  convertRouteAmount: (amountLocal: number, sourceCurrency?: string | null) => number;
   formatTime: (iso: string | Date) => string;
   formatDateTime: (iso: string | null | undefined) => string;
   copyWatchlistShareUrl: () => Promise<boolean>;
@@ -560,6 +564,34 @@ export function PersonalizationProvider({
     [effectiveRegion.currency, rates]
   );
 
+  const convertRouteAmount = useCallback(
+    (amountLocal: number, sourceCurrency?: string | null) =>
+      convertCurrency(
+        amountLocal,
+        sourceCurrency ?? "INR",
+        effectiveRegion.currency,
+        rates
+      ),
+    [effectiveRegion.currency, rates]
+  );
+
+  const formatRouteFare = useCallback(
+    (amountLocal: number, sourceCurrency?: string | null) => {
+      const from = String(sourceCurrency ?? "INR").trim().toUpperCase() || "INR";
+      if (from === effectiveRegion.currency) {
+        return formatNativePrice(amountLocal, from);
+      }
+      const converted = convertCurrency(
+        amountLocal,
+        from,
+        effectiveRegion.currency,
+        rates
+      );
+      return formatNativePrice(converted, effectiveRegion.currency);
+    },
+    [effectiveRegion.currency, rates]
+  );
+
   const formatTime = useCallback(
     (iso: string | Date) =>
       formatLocalClock(
@@ -637,6 +669,8 @@ export function PersonalizationProvider({
       setRegionPreference,
       resetRegionToAuto,
       formatFare,
+      formatRouteFare,
+      convertRouteAmount,
       formatTime,
       formatDateTime,
       copyWatchlistShareUrl,
@@ -665,6 +699,8 @@ export function PersonalizationProvider({
       setRegionPreference,
       resetRegionToAuto,
       formatFare,
+      formatRouteFare,
+      convertRouteAmount,
       formatTime,
       formatDateTime,
       copyWatchlistShareUrl,

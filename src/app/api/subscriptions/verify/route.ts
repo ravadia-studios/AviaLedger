@@ -3,6 +3,7 @@ import { ensureDatabaseReady } from "@/lib/db/bootstrap";
 import { getSql } from "@/lib/db/neon";
 import { buildRouteSlug } from "@/lib/format";
 import { formatTimeWindowForEmail, normalizeTimeWindow } from "@/lib/flights";
+import { formatNativePrice } from "@/lib/regions";
 
 export const dynamic = "force-dynamic";
 
@@ -101,15 +102,19 @@ export async function GET(request: NextRequest) {
       SELECT
         s.id,
         s.target_price_inr,
+        s.target_price_local,
+        s.currency,
         s.notify_on_drop,
         s.preferred_time_window,
         s.pending_target_price_inr,
+        s.pending_target_price_local,
         s.pending_notify_on_drop,
         s.pending_time_window,
         s.verification_sent_at,
         tr.origin,
         tr.destination,
         tr.depart_date,
+        tr.currency AS route_currency,
         (s.verification_sent_at < NOW() - INTERVAL '48 hours') AS is_expired
       FROM route_alert_subscriptions s
       JOIN tracked_routes tr
@@ -151,16 +156,18 @@ export async function GET(request: NextRequest) {
       SET is_active = TRUE,
           verified_at = NOW(),
           target_price_inr = COALESCE(pending_target_price_inr, target_price_inr),
+          target_price_local = COALESCE(pending_target_price_local, target_price_local),
           notify_on_drop = COALESCE(pending_notify_on_drop, notify_on_drop),
           preferred_time_window = COALESCE(pending_time_window, preferred_time_window),
           pending_target_price_inr = NULL,
+          pending_target_price_local = NULL,
           pending_notify_on_drop = NULL,
           pending_time_window = NULL,
           verification_token = NULL,
           updated_at = NOW()
       WHERE id = ${subId}
         AND verification_token = ${token}
-      RETURNING target_price_inr, notify_on_drop, preferred_time_window
+      RETURNING target_price_inr, target_price_local, currency, notify_on_drop, preferred_time_window
     `;
 
     if (updatedRows.length === 0) {
@@ -181,16 +188,24 @@ export async function GET(request: NextRequest) {
     const destination = String(row.destination ?? "").trim().toUpperCase();
     const departDate = toDateOnly(row.depart_date);
     const slug = buildRouteSlug(origin, destination, departDate);
-    const finalTarget =
-      updated.target_price_inr !== null && updated.target_price_inr !== undefined
-        ? Number(updated.target_price_inr)
-        : null;
+    const finalCurrency =
+      String(updated.currency ?? row.route_currency ?? "INR")
+        .trim()
+        .toUpperCase() || "INR";
+    const finalTargetLocal =
+      updated.target_price_local !== null && updated.target_price_local !== undefined
+        ? Number(updated.target_price_local)
+        : updated.target_price_inr !== null && updated.target_price_inr !== undefined
+          ? Number(updated.target_price_inr)
+          : null;
     const finalDrop = Boolean(updated.notify_on_drop);
     const finalWindow = normalizeTimeWindow(updated.preferred_time_window);
 
     const summaryParts: string[] = [];
-    if (finalTarget !== null) {
-      summaryParts.push(`target ₹${finalTarget.toLocaleString("en-IN")}`);
+    if (finalTargetLocal !== null) {
+      summaryParts.push(
+        `target ${formatNativePrice(finalTargetLocal, finalCurrency)}`
+      );
     }
     if (finalWindow !== "ANY") {
       summaryParts.push(`preferred time ${formatTimeWindowForEmail(finalWindow)}`);

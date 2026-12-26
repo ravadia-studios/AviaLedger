@@ -4,6 +4,7 @@ import {
   normalizeTimeWindow,
   type TimeWindow,
 } from "@/lib/flights";
+import { formatNativePrice } from "@/lib/regions";
 import { CONTACT_EMAIL } from "@/lib/site";
 
 export function isBrevoConfigured(): boolean {
@@ -18,6 +19,8 @@ interface VerificationEmailInput {
   destination: string;
   departDate: string;
   targetPriceInr: number | null;
+  targetPriceLocal?: number | null;
+  currency?: string;
   notifyOnDrop: boolean;
   preferredTimeWindow?: TimeWindow;
   verifyUrl: string;
@@ -82,9 +85,14 @@ export async function sendVerificationEmail(
   const destCity = getAirportCityName(destination);
   const readableDate = formatReadableDate(input.departDate);
   const prefWindow = normalizeTimeWindow(input.preferredTimeWindow);
+  const routeCurrency = String(input.currency ?? "INR").trim().toUpperCase() || "INR";
+  const displayTarget =
+    input.targetPriceLocal !== undefined && input.targetPriceLocal !== null
+      ? input.targetPriceLocal
+      : input.targetPriceInr;
   const rules: string[] = [];
-  if (input.targetPriceInr !== null) {
-    rules.push(`Target price: ₹${input.targetPriceInr.toLocaleString("en-IN")}`);
+  if (displayTarget !== null) {
+    rules.push(`Target price: ${formatNativePrice(displayTarget, routeCurrency)}`);
   }
   if (prefWindow !== "ANY") {
     rules.push(`Preferred time: ${formatTimeWindowForEmail(prefWindow)}`);

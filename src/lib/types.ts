@@ -1,7 +1,7 @@
 import type { DailyFlightOption } from "@/lib/flights";
 
-export type CurrencyCode = "INR";
-export type PosCountry = "IN";
+export type CurrencyCode = "INR" | "USD" | "GBP" | "EUR" | "AED" | "SGD" | (string & {});
+export type PosCountry = "IN" | "US" | "GB" | "DE" | "AE" | "SG" | (string & {});
 export type StopsBucket = "ANY" | "NONSTOP" | "ONE_STOP";
 export type CabinClass = "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS";
 export type SourceLayer =
@@ -55,14 +55,20 @@ export interface TrackedRoute {
   slot5TypicalInr: number;
   slot5LowInr: number;
   slot5HighInr: number;
+  slot5TypicalLocal?: number | null;
+  slot5LowLocal?: number | null;
+  slot5HighLocal?: number | null;
   dailyHistory: DailyBaselinePoint[];
   historicalLowInr?: number | null;
+  historicalLowLocal?: number | null;
   historicalLowAt?: string | null;
   historicalHighInr?: number | null;
+  historicalHighLocal?: number | null;
   historicalHighAt?: string | null;
   lastCheckedAt?: string | null;
   // Optional slim summary fields populated by GET /api/routes?view=summary
   currentPriceInr?: number | null;
+  currentPriceLocal?: number | null;
   currentBestAirlineCode?: string | null;
   currentBestAirlineName?: string | null;
   currentBestFlightNumbers?: string | null;
@@ -90,6 +96,8 @@ export interface PriceInterval {
   stops: number;
   durationMin: number;
   priceInr: number;
+  priceLocal?: number;
+  currency?: string;
   sourceLayer: SourceLayer;
   isVerified: boolean;
   validFrom: string; // ISO-8601 UTC
@@ -190,4 +198,7 @@ export interface AddRouteInput {
   departDate: string;
   stopsBucket: StopsBucket;
   targetPriceInr?: number;
+  targetPriceLocal?: number;
+  posCountry?: string;
+  currency?: string;
 }

@@ -143,7 +143,7 @@ export function RouteArcNetwork({
     regionProfile,
     isWatched,
     hasPersonalWatchlist,
-    formatFare,
+    formatRouteFare,
     currency,
   } = usePersonalization();
 
@@ -399,8 +399,15 @@ export function RouteArcNetwork({
                   </div>
                 </div>
                 <div className="text-right shrink-0">
-                  <div className="text-lg font-semibold text-[#F6F1E9]">
-                    <AnimatedCurrency value={activeMetrics.currentPriceInr} />
+                  <div className="text-lg font-semibold text-[#F6F1E9] tabular-nums">
+                    <AnimatedCurrency
+                      value={
+                        activeArc.liveRoute.currentPriceLocal ??
+                        activeMetrics.currentBestInterval?.priceLocal ??
+                        activeMetrics.currentPriceInr
+                      }
+                      sourceCurrency={activeArc.liveRoute.currency || "INR"}
+                    />
                   </div>
                   <div className="text-[11px] text-[#E6C999]">Open route →</div>
                 </div>
@@ -671,8 +678,13 @@ export function RouteArcNetwork({
               )}
             </div>
             <span className="tabular-nums text-[#A89C8E]">
-              {activeArc?.isLive && activeMetrics
-                ? formatFare(activeMetrics.currentPriceInr)
+              {activeArc?.isLive && activeArc.liveRoute && activeMetrics
+                ? formatRouteFare(
+                    activeArc.liveRoute.currentPriceLocal ??
+                      activeMetrics.currentBestInterval?.priceLocal ??
+                      activeMetrics.currentPriceInr,
+                    activeArc.liveRoute.currency
+                  )
                 : activeArc
                   ? `${activeArc.origin} → ${activeArc.destination}`
                   : ""}

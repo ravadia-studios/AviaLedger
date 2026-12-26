@@ -114,14 +114,14 @@ export default function TermsOfServicePage() {
           </h2>
           <p className="text-[#A89C8E]">
             {SITE_NAME} is provided on an &ldquo;as is&rdquo; and &ldquo;as
-            available&rdquo; basis. Daily flight schedules display departure and
-            arrival times in each airport&apos;s local time zone, and regional
-            currency amounts use cached approximate reference rates. Email price
-            alerts (including optional preferred departure time windows) are
-            delivered on a best-effort basis. We do not guarantee uninterrupted
-            uptime, continuous checking of every route, timely delivery of email
-            alerts, or that any displayed fare or seat will remain available
-            when you check out with an airline or booking site.
+            available&rdquo; basis. {SITE_NAME} tracks local Google Flights
+            prices for each route&apos;s country and currency, and converts
+            prices only when you view a route tracked in another country. Daily
+            flight schedules show departure and arrival times in each
+            airport&apos;s local time zone. Email price alerts (including
+            optional preferred departure time windows) are delivered on a
+            best-effort basis. Final checkout prices can still change due to
+            local taxes, airport fees, or airline changes.
           </p>
         </section>
 

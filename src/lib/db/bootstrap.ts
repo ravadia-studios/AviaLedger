@@ -123,6 +123,8 @@ export function mapRouteRow(row: Record<string, unknown>): TrackedRoute {
     cabinRaw === "PREMIUM_ECONOMY" || cabinRaw === "BUSINESS"
       ? cabinRaw
       : "ECONOMY";
+  const currency = String(row.currency ?? "INR").trim().toUpperCase() || "INR";
+  const posCountry = String(row.pos_country ?? "IN").trim().toUpperCase() || "IN";
 
   let dailyHistory: DailyBaselinePoint[] = [];
   if (Array.isArray(row.slot5_history)) {
@@ -138,10 +140,32 @@ export function mapRouteRow(row: Record<string, unknown>): TrackedRoute {
     }
   }
 
+  const slot5TypicalInr = Number(row.slot5_typical_inr ?? 0);
+  const slot5LowInr = Number(row.slot5_low_inr ?? 0);
+  const slot5HighInr = Number(row.slot5_high_inr ?? 0);
+  const slot5TypicalLocal =
+    row.slot5_typical_local !== null && row.slot5_typical_local !== undefined
+      ? Number(row.slot5_typical_local)
+      : currency === "INR"
+        ? slot5TypicalInr
+        : null;
+  const slot5LowLocal =
+    row.slot5_low_local !== null && row.slot5_low_local !== undefined
+      ? Number(row.slot5_low_local)
+      : currency === "INR"
+        ? slot5LowInr
+        : null;
+  const slot5HighLocal =
+    row.slot5_high_local !== null && row.slot5_high_local !== undefined
+      ? Number(row.slot5_high_local)
+      : currency === "INR"
+        ? slot5HighInr
+        : null;
+
   return {
     routeId: String(row.route_id),
     slug: buildRouteSlug(origin, destination, departDate),
-    routeKey: normalizeRouteKey(origin, destination, departDate, stopsBucket),
+    routeKey: `${origin}-${destination}:${departDate}:${stopsBucket}:${cabin}:${posCountry}:${currency}`,
     origin,
     originCity: getAirportCity(origin),
     destination,
@@ -149,23 +173,32 @@ export function mapRouteRow(row: Record<string, unknown>): TrackedRoute {
     departDate,
     stopsBucket,
     cabin,
-    currency: "INR",
-    posCountry: "IN",
+    currency,
+    posCountry,
     targetPriceInr:
       row.target_price_inr !== null && row.target_price_inr !== undefined
         ? Number(row.target_price_inr)
         : null,
     isWatching: Number(row.subscriber_count ?? 1) > 0,
     createdAt: toIsoString(row.created_at),
-    slot5TypicalInr: Number(row.slot5_typical_inr ?? 0),
-    slot5LowInr: Number(row.slot5_low_inr ?? 0),
-    slot5HighInr: Number(row.slot5_high_inr ?? 0),
+    slot5TypicalInr,
+    slot5LowInr,
+    slot5HighInr,
+    slot5TypicalLocal,
+    slot5LowLocal,
+    slot5HighLocal,
     dailyHistory,
   };
 }
 
 export function mapIntervalRow(row: Record<string, unknown>): PriceInterval {
   const airlineCode = String(row.airline_code ?? "6E").trim().toUpperCase();
+  const priceInr = Number(row.price_inr ?? 0);
+  const currency = String(row.currency ?? "INR").trim().toUpperCase() || "INR";
+  const priceLocal =
+    row.price_local !== null && row.price_local !== undefined
+      ? Number(row.price_local)
+      : priceInr;
   return {
     intervalId: String(row.interval_id),
     routeId: String(row.route_id),
@@ -175,7 +208,9 @@ export function mapIntervalRow(row: Record<string, unknown>): PriceInterval {
     flightNumbers: String(row.flight_numbers ?? ""),
     stops: Number(row.stops ?? 0),
     durationMin: Number(row.duration_min ?? 0),
-    priceInr: Number(row.price_inr ?? 0),
+    priceInr,
+    priceLocal,
+    currency,
     sourceLayer: normalizeSourceLayer(row.source_layer),
     isVerified: Boolean(row.is_verified),
     validFrom: toIsoString(row.valid_from),
@@ -411,6 +446,63 @@ async function createSchema(sql: NeonSqlClient): Promise<void> {
     ALTER TABLE route_alert_subscriptions
       ADD COLUMN IF NOT EXISTS preferred_time_window TEXT NOT NULL DEFAULT 'ANY',
       ADD COLUMN IF NOT EXISTS pending_time_window TEXT
+  `;
+
+  // 9. Idempotent Pass 27 real per-country local pricing columns + safe backfills
+  await sql`
+    ALTER TABLE price_intervals
+      ADD COLUMN IF NOT EXISTS price_local INTEGER,
+      ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'INR'
+  `;
+
+  await sql`
+    UPDATE price_intervals
+    SET price_local = price_inr
+    WHERE price_local IS NULL
+  `;
+
+  await sql`
+    ALTER TABLE tracked_routes
+      ADD COLUMN IF NOT EXISTS slot5_typical_local INTEGER,
+      ADD COLUMN IF NOT EXISTS slot5_low_local INTEGER,
+      ADD COLUMN IF NOT EXISTS slot5_high_local INTEGER
+  `;
+
+  await sql`
+    UPDATE tracked_routes
+    SET slot5_typical_local = COALESCE(slot5_typical_local, slot5_typical_inr),
+        slot5_low_local = COALESCE(slot5_low_local, slot5_low_inr),
+        slot5_high_local = COALESCE(slot5_high_local, slot5_high_inr)
+    WHERE currency = 'INR'
+      AND (
+        slot5_typical_local IS NULL
+        OR slot5_low_local IS NULL
+        OR slot5_high_local IS NULL
+      )
+  `;
+
+  await sql`
+    ALTER TABLE route_alert_subscriptions
+      ADD COLUMN IF NOT EXISTS target_price_local INTEGER,
+      ADD COLUMN IF NOT EXISTS pending_target_price_local INTEGER,
+      ADD COLUMN IF NOT EXISTS last_alerted_price_local INTEGER,
+      ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'INR'
+  `;
+
+  await sql`
+    UPDATE route_alert_subscriptions
+    SET target_price_local = target_price_inr
+    WHERE target_price_local IS NULL
+      AND target_price_inr IS NOT NULL
+      AND currency = 'INR'
+  `;
+
+  await sql`
+    UPDATE route_alert_subscriptions
+    SET last_alerted_price_local = last_alerted_price_inr
+    WHERE last_alerted_price_local IS NULL
+      AND last_alerted_price_inr IS NOT NULL
+      AND currency = 'INR'
   `;
 }
 

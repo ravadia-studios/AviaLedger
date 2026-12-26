@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
 import type { AnomalyEvent, PriceInterval, TrackedRoute } from "@/lib/types";
 import { usePersonalization } from "@/components/providers/PersonalizationProvider";
-import { convertFromInr } from "@/lib/format";
+import { convertCurrency, formatNativePrice } from "@/lib/regions";
 
 type TimeframeKey = "7D" | "14D" | "30D" | "ALL";
 
@@ -32,8 +32,12 @@ export function PriceStepChart({
   anomalies,
   referenceNowIso,
 }: PriceStepChartProps) {
-  const { currency, rates, timezoneShort, formatFare, formatDateTime } =
+  const { currency, rates, timezoneShort, formatRouteFare, formatDateTime } =
     usePersonalization();
+  const routeCurrency = String(route.currency || "INR").trim().toUpperCase() || "INR";
+  const typLow = route.slot5LowLocal ?? route.slot5LowInr;
+  const typHigh = route.slot5HighLocal ?? route.slot5HighInr;
+  const typMid = route.slot5TypicalLocal ?? route.slot5TypicalInr;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [timeframe, setTimeframe] = useState<TimeframeKey>("ALL");
 
@@ -74,17 +78,15 @@ export function PriceStepChart({
       const full = stripTz(formatDateTime(iv.validFrom));
       return isNarrow ? full.split(",")[0] : full;
     });
-    const stepValues = filteredSorted.map((iv) => iv.priceInr);
+    const stepValues = filteredSorted.map((iv) => iv.priceLocal ?? iv.priceInr);
 
     const lastIv = filteredSorted[filteredSorted.length - 1];
     const nowLabelFull = stripTz(formatDateTime(referenceNowIso));
     xLabels.push(isNarrow ? nowLabelFull.split(",")[0] : nowLabelFull);
-    stepValues.push(lastIv.priceInr);
+    stepValues.push(lastIv.priceLocal ?? lastIv.priceInr);
 
-    const lowBand = xLabels.map(() => route.slot5LowInr);
-    const bandSpan = xLabels.map(() =>
-      Math.max(0, route.slot5HighInr - route.slot5LowInr)
-    );
+    const lowBand = xLabels.map(() => typLow);
+    const bandSpan = xLabels.map(() => Math.max(0, typHigh - typLow));
 
     const dropPoints: Array<{
       name: string;
@@ -122,8 +124,8 @@ export function PriceStepChart({
         if (evt.type === "ERROR_FARE" || evt.type === "GENUINE_DROP") {
           dropPoints.push({
             name: "Price Drop",
-            coord: [i, iv.priceInr],
-            value: iv.priceInr,
+            coord: [i, iv.priceLocal ?? iv.priceInr],
+            value: iv.priceLocal ?? iv.priceInr,
             itemStyle: {
               color: "#34D399",
               borderColor: "#15100C",
@@ -133,8 +135,8 @@ export function PriceStepChart({
         } else if (evt.type === "PEAK_SURGE") {
           spikePoints.push({
             name: "Price Spike",
-            coord: [i, iv.priceInr],
-            value: iv.priceInr,
+            coord: [i, iv.priceLocal ?? iv.priceInr],
+            value: iv.priceLocal ?? iv.priceInr,
             itemStyle: {
               color: "#F07167",
               borderColor: "#15100C",
@@ -175,9 +177,10 @@ export function PriceStepChart({
       }
     }
 
-    const rawMin = Math.min(...stepValues, route.slot5LowInr);
-    const rawMax = Math.max(...stepValues, route.slot5HighInr);
-    const spread = Math.max(1000, rawMax - rawMin);
+    const rawMin = Math.min(...stepValues, typLow);
+    const rawMax = Math.max(...stepValues, typHigh);
+    const minSpread = routeCurrency === "INR" || routeCurrency === "JPY" ? 1000 : 20;
+    const spread = Math.max(minSpread, rawMax - rawMin);
     const roughStep = spread / 4.5;
     const stepSize =
       roughStep > 6000
@@ -190,7 +193,19 @@ export function PriceStepChart({
               ? 2000
               : roughStep > 700
                 ? 1000
-                : 500;
+                : roughStep > 350
+                  ? 500
+                  : roughStep > 150
+                    ? 250
+                    : roughStep > 70
+                      ? 100
+                      : roughStep > 35
+                        ? 50
+                        : roughStep > 15
+                          ? 25
+                          : roughStep > 7
+                            ? 10
+                            : 5;
     const yMin = Math.max(
       0,
       Math.floor((rawMin - spread * 0.1) / stepSize) * stepSize
@@ -234,10 +249,10 @@ export function PriceStepChart({
           const idx = first?.dataIndex ?? 0;
           const clampedIdx = Math.min(idx, filteredSorted.length - 1);
           const iv = filteredSorted[clampedIdx];
+          const ivPrice = iv.priceLocal ?? iv.priceInr;
           const pctVsAvg =
-            route.slot5TypicalInr > 0
-              ? ((iv.priceInr - route.slot5TypicalInr) / route.slot5TypicalInr) *
-                100
+            typMid > 0
+              ? ((ivPrice - typMid) / typMid) * 100
               : 0;
           const pctColor =
             pctVsAvg <= -8
@@ -254,7 +269,7 @@ export function PriceStepChart({
               </div>
               <div style="margin-top:4px;display:flex;align-items:baseline;justify-content:space-between;gap:12px;">
                 <span style="font-size:16px;font-weight:600;color:#F6F1E9;font-variant-numeric:tabular-nums;">
-                  ${formatFare(iv.priceInr)}
+                  ${formatRouteFare(ivPrice, iv.currency ?? routeCurrency)}
                 </span>
                 <span style="font-size:11px;font-weight:500;color:${pctColor};">
                   ${pctSign}${pctVsAvg.toFixed(0)}% vs avg
@@ -299,15 +314,8 @@ export function PriceStepChart({
           fontSize: 10,
           margin: 12,
           formatter: (val: number) => {
-            if (currency === "INR") {
-              return `₹${Math.round(val).toLocaleString("en-IN")}`;
-            }
-            const c = convertFromInr(val, currency, rates);
-            if (currency === "AED") return `AED ${c.toLocaleString("en-US")}`;
-            if (currency === "SGD") return `S$${c.toLocaleString("en-US")}`;
-            if (currency === "GBP") return `£${c.toLocaleString("en-US")}`;
-            if (currency === "EUR") return `€${c.toLocaleString("en-US")}`;
-            return `$${c.toLocaleString("en-US")}`;
+            const converted = convertCurrency(val, routeCurrency, currency, rates);
+            return formatNativePrice(converted, currency);
           },
         },
       },
@@ -392,8 +400,12 @@ export function PriceStepChart({
     currency,
     rates,
     timezoneShort,
-    formatFare,
+    formatRouteFare,
     formatDateTime,
+    routeCurrency,
+    typLow,
+    typHigh,
+    typMid,
   ]);
 
   return (

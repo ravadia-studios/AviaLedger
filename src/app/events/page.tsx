@@ -49,14 +49,21 @@ function EventTypeBadge({ type }: { type: Exclude<AnomalyType, "NORMAL"> }) {
 }
 
 export default function PriceDropsPage() {
-  const { allAnomalies, loadFullData, isLoadingFull } = useRoutes();
+  const { allAnomalies, routes, loadFullData, isLoadingFull } = useRoutes();
   const {
     hasPersonalWatchlist,
     isWatched,
-    formatFare,
+    formatRouteFare,
     formatDateTime,
     timezoneShort,
   } = usePersonalization();
+  const routeCurrencyById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const r of routes) {
+      map.set(r.routeId, String(r.currency || "INR").trim().toUpperCase());
+    }
+    return map;
+  }, [routes]);
   const [filter, setFilter] = useState<EventFilter>("DROPS");
   const [watchlistOnly, setWatchlistOnly] = useState(false);
 
@@ -295,7 +302,7 @@ export default function PriceDropsPage() {
                               {evt.airlineName}
                             </td>
                             <td className="py-3.5 px-3 text-right font-semibold tabular-nums text-[#F6F1E9] whitespace-nowrap">
-                              {formatFare(evt.priceInr)}
+                              {formatRouteFare(evt.priceInr, routeCurrencyById.get(evt.routeId) ?? "INR")}
                             </td>
                             <td className="py-3.5 px-3 text-right text-[11px] tabular-nums whitespace-nowrap">
                               <span
@@ -362,7 +369,7 @@ export default function PriceDropsPage() {
                           </div>
                           <div className="text-right shrink-0">
                             <div className="text-base font-semibold tabular-nums text-[#F6F1E9]">
-                              {formatFare(evt.priceInr)}
+                              {formatRouteFare(evt.priceInr, routeCurrencyById.get(evt.routeId) ?? "INR")}
                             </div>
                             <div
                               className={`text-[11px] font-medium tabular-nums ${

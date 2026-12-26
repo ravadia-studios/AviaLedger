@@ -75,6 +75,147 @@ CABIN_MAP: dict[str, str] = {
 }
 
 
+POS_TO_GL: dict[str, str] = {
+    "IN": "in",
+    "US": "us",
+    "UK": "uk",
+    "GB": "uk",
+    "EU": "de",
+    "DE": "de",
+    "FR": "fr",
+    "NL": "nl",
+    "ES": "es",
+    "IT": "it",
+    "IE": "ie",
+    "AT": "at",
+    "BE": "be",
+    "PT": "pt",
+    "FI": "fi",
+    "CH": "ch",
+    "SE": "se",
+    "NO": "no",
+    "DK": "dk",
+    "PL": "pl",
+    "AE": "ae",
+    "SA": "sa",
+    "QA": "qa",
+    "OM": "om",
+    "KW": "kw",
+    "BH": "bh",
+    "SG": "sg",
+    "MY": "my",
+    "TH": "th",
+    "JP": "jp",
+    "AU": "au",
+    "CA": "ca",
+}
+
+CURRENCY_SYMBOLS: dict[str, str] = {
+    "INR": "₹",
+    "USD": "$",
+    "GBP": "£",
+    "EUR": "€",
+    "AED": "AED ",
+    "SGD": "S$",
+    "JPY": "¥",
+    "AUD": "A$",
+    "CAD": "C$",
+}
+
+CURRENCY_MIN_DROP: dict[str, int] = {
+    "INR": 500,
+    "USD": 10,
+    "EUR": 10,
+    "GBP": 8,
+    "AUD": 15,
+    "CAD": 15,
+    "SGD": 15,
+    "AED": 40,
+    "JPY": 1500,
+}
+
+# Approximate INR per 1 unit of foreign currency (used strictly to populate legacy price_inr column)
+CURRENCY_TO_INR_FALLBACK: dict[str, float] = {
+    "INR": 1.0,
+    "USD": 84.75,
+    "GBP": 106.38,
+    "EUR": 91.74,
+    "AED": 22.99,
+    "SGD": 63.29,
+    "JPY": 0.56,
+    "AUD": 54.0,
+    "CAD": 60.5,
+}
+
+
+def resolve_gl_code(pos_country: str | None) -> str:
+    """Map tracked_routes.pos_country to a valid Google Flights gl parameter."""
+    code = (pos_country or "IN").strip().upper()[:2]
+    return POS_TO_GL.get(code, "in")
+
+
+def normalize_route_currency(currency: str | None) -> str:
+    """Normalize route currency code safely to uppercase ISO code (default INR)."""
+    code = (currency or "INR").strip().upper()[:3]
+    return code if code and code.isalpha() else "INR"
+
+
+def convert_local_to_inr(amount_local: int, currency: str | None) -> int:
+    """Convert local amount to approximate INR for legacy column compatibility."""
+    curr = normalize_route_currency(currency)
+    if curr == "INR":
+        return int(amount_local)
+    rate = CURRENCY_TO_INR_FALLBACK.get(curr, 84.75)
+    return max(1, int(round(amount_local * rate)))
+
+
+def get_min_drop_for_currency(currency: str | None) -> int:
+    """Return minimum absolute drop threshold in the route's native currency."""
+    curr = normalize_route_currency(currency)
+    return CURRENCY_MIN_DROP.get(curr, 10)
+
+
+def format_native_price(amount: int, currency: str | None) -> str:
+    """Format an integer fare using the route's native currency symbol."""
+    curr = normalize_route_currency(currency)
+    symbol = CURRENCY_SYMBOLS.get(curr, f"{curr} ")
+    if curr == "INR":
+        return f"₹{int(amount):,}"
+    return f"{symbol}{int(amount):,}"
+
+
+def parse_price_insights(data: dict[str, Any]) -> dict[str, int | None]:
+    """Extract Google Flights native price_insights (low, high, typical) in route currency."""
+    insights = data.get("price_insights") if isinstance(data, dict) else None
+    if not isinstance(insights, dict):
+        return {"low_local": None, "high_local": None, "typical_local": None}
+
+    low_local: int | None = None
+    high_local: int | None = None
+    typical_local: int | None = None
+
+    raw_range = insights.get("typical_price_range")
+    if isinstance(raw_range, list) and len(raw_range) >= 2:
+        lo = parse_price_inr(raw_range[0])
+        hi = parse_price_inr(raw_range[1])
+        if lo > 0:
+            low_local = lo
+        if hi > 0:
+            high_local = hi
+        if low_local is not None and high_local is not None:
+            typical_local = int(round((low_local + high_local) / 2))
+
+    raw_lowest = parse_price_inr(insights.get("lowest_price"))
+    if raw_lowest > 0 and typical_local is None:
+        typical_local = raw_lowest
+
+    return {
+        "low_local": low_local,
+        "high_local": high_local,
+        "typical_local": typical_local,
+    }
+
+
 @dataclass(frozen=True)
 class ParsedItinerary:
     airline_code: str
@@ -82,6 +223,11 @@ class ParsedItinerary:
     stops: int
     duration_min: int
     price_inr: int
+    price_local: int = 0
+    currency: str = "INR"
+
+    def effective_local_price(self) -> int:
+        return self.price_local if self.price_local > 0 else self.price_inr
 
 
 def parse_price_inr(raw: Any) -> int:
@@ -1290,11 +1436,13 @@ def parse_all_daily_flights(
     data: dict[str, Any],
     stops_bucket: str | None = None,
     max_flights: int = 40,
+    currency: str = "INR",
 ) -> list[dict[str, Any]]:
     """Extract ALL deduplicated flights from SerpApi best_flights + other_flights."""
     if not isinstance(data, dict):
         return []
 
+    route_currency = normalize_route_currency(currency)
     bucket = (stops_bucket or "ANY").strip().upper()
     tagged_candidates: list[tuple[bool, dict[str, Any]]] = []
     for key, is_best in (("best_flights", True), ("other_flights", False)):
@@ -1306,9 +1454,10 @@ def parse_all_daily_flights(
 
     by_key: dict[str, dict[str, Any]] = {}
     for is_best, item in tagged_candidates:
-        price_inr = parse_price_inr(item.get("price"))
-        if price_inr <= 0:
+        price_local = parse_price_inr(item.get("price"))
+        if price_local <= 0:
             continue
+        price_inr = convert_local_to_inr(price_local, route_currency)
         legs_raw = item.get("flights")
         legs = [l for l in legs_raw if isinstance(l, dict)] if isinstance(legs_raw, list) else []
         if not legs:
@@ -1373,21 +1522,27 @@ def parse_all_daily_flights(
             "durationMin": duration_min,
             "stops": stops,
             "layoverSummary": layover_summary,
+            "priceLocal": price_local,
+            "currency": route_currency,
             "priceInr": price_inr,
             "isBest": bool(is_best),
             "flightKey": flight_key,
         }
 
         prev = by_key.get(flight_key)
-        if prev is None or price_inr < int(prev["priceInr"]):
+        if prev is None or price_local < int(prev.get("priceLocal", prev["priceInr"])):
             by_key[flight_key] = entry
-        elif price_inr == int(prev["priceInr"]) and is_best and not prev["isBest"]:
+        elif (
+            price_local == int(prev.get("priceLocal", prev["priceInr"]))
+            and is_best
+            and not prev["isBest"]
+        ):
             by_key[flight_key] = entry
 
     flights = list(by_key.values())
     flights.sort(
         key=lambda f: (
-            int(f["priceInr"]),
+            int(f.get("priceLocal", f["priceInr"])),
             int(f["stops"]),
             int(f["durationMin"]),
             str(f["departureTime"]),
@@ -1396,16 +1551,8 @@ def parse_all_daily_flights(
     return flights[:max_flights]
 
 
-def fetch_via_serpapi_with_flights(
-    route: dict[str, Any],
-) -> tuple[list[ParsedItinerary], list[dict[str, Any]], str | None, str | None, str | None]:
-    """Layer 3 fallback using SerpApi Google Flights via Python stdlib only.
-    Returns (top3_itineraries, all_daily_flights, source_layer, via, error).
-    """
-    api_key = os.environ.get("SERPAPI_API_KEY", "").strip()
-    if not api_key:
-        return ([], [], None, None, "no_api_key")
-
+def build_serpapi_params(route: dict[str, Any], api_key: str) -> dict[str, str]:
+    """Build SerpApi Google Flights params using the route's real pos_country and currency."""
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
     depart_val = route["depart_date"]
@@ -1427,7 +1574,9 @@ def fetch_via_serpapi_with_flights(
         "BUSINESS": "3",
         "FIRST": "4",
     }.get(cabin_upper, "1")
-    currency = str(route.get("currency") or "INR").strip().upper()
+    pos_country = str(route.get("pos_country") or "IN").strip().upper()
+    currency = normalize_route_currency(route.get("currency"))
+    gl_code = resolve_gl_code(pos_country)
 
     params: dict[str, str] = {
         "engine": "google_flights",
@@ -1436,7 +1585,7 @@ def fetch_via_serpapi_with_flights(
         "outbound_date": depart_str,
         "type": "1" if return_str else "2",
         "currency": currency,
-        "gl": "in",
+        "gl": gl_code,
         "hl": "en",
         "adults": "1",
         "sort_by": "2",
@@ -1445,7 +1594,33 @@ def fetch_via_serpapi_with_flights(
     }
     if return_str:
         params["return_date"] = return_str
+    return params
 
+
+def fetch_via_serpapi_full(
+    route: dict[str, Any],
+) -> tuple[
+    list[ParsedItinerary],
+    list[dict[str, Any]],
+    dict[str, int | None],
+    str | None,
+    str | None,
+    str | None,
+]:
+    """Layer 3 fallback using SerpApi Google Flights via Python stdlib only.
+    Returns (top3_itineraries, all_daily_flights, price_insights, source_layer, via, error).
+    """
+    empty_insights: dict[str, int | None] = {
+        "low_local": None,
+        "high_local": None,
+        "typical_local": None,
+    }
+    api_key = os.environ.get("SERPAPI_API_KEY", "").strip()
+    if not api_key:
+        return ([], [], empty_insights, None, None, "no_api_key")
+
+    params = build_serpapi_params(route, api_key)
+    currency = params["currency"]
     req_url = f"https://serpapi.com/search.json?{urllib.parse.urlencode(params)}"
     req = urllib.request.Request(req_url, headers={"Accept": "application/json"})
 
@@ -1458,27 +1633,30 @@ def fetch_via_serpapi_with_flights(
         with urllib.request.urlopen(req, timeout=25) as resp:
             raw_body = resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
-        return ([], [], None, None, _scrub_secret(f"http_error:{exc.code}"))
+        return ([], [], empty_insights, None, None, _scrub_secret(f"http_error:{exc.code}"))
     except urllib.error.URLError as exc:
         reason = type(exc.reason).__name__ if exc.reason else "URLError"
-        return ([], [], None, None, _scrub_secret(f"url_error:{reason}"))
+        return ([], [], empty_insights, None, None, _scrub_secret(f"url_error:{reason}"))
     except Exception as exc:
-        return ([], [], None, None, _scrub_secret(f"req_error:{type(exc).__name__}"))
+        return ([], [], empty_insights, None, None, _scrub_secret(f"req_error:{type(exc).__name__}"))
 
     try:
         data = json.loads(raw_body)
     except json.JSONDecodeError:
-        return ([], [], None, None, "json_decode_error")
+        return ([], [], empty_insights, None, None, "json_decode_error")
 
     if not isinstance(data, dict):
-        return ([], [], None, None, "invalid_payload")
+        return ([], [], empty_insights, None, None, "invalid_payload")
 
     if "error" in data and data["error"]:
         err_msg = _scrub_secret(re.sub(r"\s+", " ", str(data["error"])).strip())
-        return ([], [], None, None, f"api_error:{err_msg[:120]}")
+        return ([], [], empty_insights, None, None, f"api_error:{err_msg[:120]}")
 
     stops_bucket = route.get("stops_bucket")
-    all_flights = parse_all_daily_flights(data, stops_bucket, max_flights=40)
+    all_flights = parse_all_daily_flights(
+        data, stops_bucket, max_flights=40, currency=currency
+    )
+    insights = parse_price_insights(data)
 
     parsed: list[ParsedItinerary] = [
         ParsedItinerary(
@@ -1487,14 +1665,24 @@ def fetch_via_serpapi_with_flights(
             stops=int(f["stops"]),
             duration_min=int(f["durationMin"]),
             price_inr=int(f["priceInr"]),
+            price_local=int(f.get("priceLocal", f["priceInr"])),
+            currency=currency,
         )
         for f in all_flights
     ]
 
     itineraries = filter_itineraries_by_stops(_dedupe_itineraries(parsed), stops_bucket)
     if not itineraries:
-        return ([], [], None, None, "no_matching_flights")
-    return (itineraries, all_flights, "serpapi_gf", "serpapi", None)
+        return ([], [], insights, None, None, "no_matching_flights")
+    return (itineraries, all_flights, insights, "serpapi_gf", "serpapi", None)
+
+
+def fetch_via_serpapi_with_flights(
+    route: dict[str, Any],
+) -> tuple[list[ParsedItinerary], list[dict[str, Any]], str | None, str | None, str | None]:
+    """Backwards-compatible wrapper returning (top3_itineraries, all_daily_flights, source, via, error)."""
+    itineraries, all_flights, _insights, source_layer, via, err = fetch_via_serpapi_full(route)
+    return (itineraries, all_flights, source_layer, via, err)
 
 
 def fetch_via_serpapi(
@@ -1778,6 +1966,11 @@ def poll_single_route(
     cffi_ds1_head = "none"
     serpapi_err: str | None = None
     all_daily_flights: list[dict[str, Any]] = []
+    price_insights: dict[str, int | None] = {
+        "low_local": None,
+        "high_local": None,
+        "typical_local": None,
+    }
 
     try:
         itineraries, cffi_status, cffi_ds1_len, cffi_ds1_head, final_url, page_title = (
@@ -1804,12 +1997,13 @@ def poll_single_route(
                 ds1_len,
             ) = fetch_via_playwright_ui(browser, route)
         if not itineraries:
-            sp_itins, sp_all_flights, sp_source, sp_via, serpapi_err = (
-                fetch_via_serpapi_with_flights(route)
+            sp_itins, sp_all_flights, sp_insights, sp_source, sp_via, serpapi_err = (
+                fetch_via_serpapi_full(route)
             )
             if sp_itins:
                 itineraries = sp_itins
                 all_daily_flights = sp_all_flights
+                price_insights = sp_insights
                 source_layer = sp_source or "serpapi_gf"
                 via = sp_via or "serpapi"
                 ui_step = "ok_serpapi"
@@ -1911,7 +2105,7 @@ def poll_single_route(
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT MIN(price_inr) AS min_price
+            SELECT MIN(COALESCE(price_local, price_inr)) AS min_price
             FROM price_intervals
             WHERE route_id = %s
             """,
@@ -1922,18 +2116,18 @@ def poll_single_route(
             prior_min_price = int(row_min["min_price"])
         cur.execute(
             """
-            SELECT price_inr
+            SELECT COALESCE(price_local, price_inr) AS local_price
             FROM price_intervals
             WHERE route_id = %s
               AND valid_to IS NULL
-            ORDER BY price_inr ASC, valid_from DESC
+            ORDER BY COALESCE(price_local, price_inr) ASC, valid_from DESC
             LIMIT 1
             """,
             (route_id,),
         )
         row_act = cur.fetchone()
-        if row_act and row_act.get("price_inr") is not None:
-            prior_active_price = int(row_act["price_inr"])
+        if row_act and row_act.get("local_price") is not None:
+            prior_active_price = int(row_act["local_price"])
 
     with conn.transaction():
         with conn.cursor() as cur:
@@ -1974,6 +2168,8 @@ def poll_single_route(
                     )
 
                 interval_id = f"iv-{uuid.uuid4().hex[:20]}"
+                item_currency = normalize_route_currency(item.currency or route.get("currency"))
+                item_local = item.effective_local_price()
                 cur.execute(
                     """
                     INSERT INTO price_intervals (
@@ -1985,12 +2181,14 @@ def poll_single_route(
                         stops,
                         duration_min,
                         price_inr,
+                        price_local,
+                        currency,
                         source_layer,
                         is_verified,
                         valid_from,
                         valid_to,
                         days_to_depart
-                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
                         interval_id,
@@ -2001,6 +2199,8 @@ def poll_single_route(
                         item.stops,
                         item.duration_min,
                         item.price_inr,
+                        item_local,
+                        item_currency,
                         source_layer[:32],
                         True,
                         now_utc,
@@ -2010,6 +2210,10 @@ def poll_single_route(
                 )
                 inserted_count += 1
 
+            route_insights = price_insights or {}
+            low_loc = route_insights.get("low_local")
+            high_loc = route_insights.get("high_local")
+            typ_loc = route_insights.get("typical_local")
             if all_daily_flights:
                 cur.execute(
                     """
@@ -2018,7 +2222,10 @@ def poll_single_route(
                         consecutive_fails = 0,
                         next_poll_at = %s,
                         latest_flights = %s::jsonb,
-                        latest_flights_updated_at = %s
+                        latest_flights_updated_at = %s,
+                        slot5_low_local = COALESCE(%s, slot5_low_local),
+                        slot5_high_local = COALESCE(%s, slot5_high_local),
+                        slot5_typical_local = COALESCE(%s, slot5_typical_local)
                     WHERE route_id = %s
                     """,
                     (
@@ -2026,6 +2233,9 @@ def poll_single_route(
                         next_poll,
                         json.dumps(all_daily_flights),
                         now_utc,
+                        low_loc,
+                        high_loc,
+                        typ_loc,
                         route_id,
                     ),
                 )
@@ -2035,10 +2245,13 @@ def poll_single_route(
                     UPDATE tracked_routes
                     SET last_checked_at = %s,
                         consecutive_fails = 0,
-                        next_poll_at = %s
+                        next_poll_at = %s,
+                        slot5_low_local = COALESCE(%s, slot5_low_local),
+                        slot5_high_local = COALESCE(%s, slot5_high_local),
+                        slot5_typical_local = COALESCE(%s, slot5_typical_local)
                     WHERE route_id = %s
                     """,
-                    (now_utc, next_poll, route_id),
+                    (now_utc, next_poll, low_loc, high_loc, typ_loc, route_id),
                 )
 
             cur.execute(
@@ -2056,9 +2269,10 @@ def poll_single_route(
             )
 
     cheapest = itineraries[0]
+    route_curr = normalize_route_currency(route.get("currency") or cheapest.currency)
     print(
         f"[OK] {origin}->{destination} ({depart_str}) | "
-        f"cheapest=INR {cheapest.price_inr:,} ({cheapest.airline_code}) | "
+        f"cheapest={route_curr} {cheapest.effective_local_price():,} ({cheapest.airline_code}) | "
         f"inserted={inserted_count} unchanged={unchanged_count} | "
         f"all_flights={len(all_daily_flights)} | "
         f"via={via} | source={source_layer} | "
@@ -2190,6 +2404,70 @@ def ensure_alert_schema(conn: psycopg.Connection[dict[str, Any]]) -> None:
                 ALTER TABLE route_alert_subscriptions
                   ADD COLUMN IF NOT EXISTS preferred_time_window TEXT NOT NULL DEFAULT 'ANY',
                   ADD COLUMN IF NOT EXISTS pending_time_window TEXT
+                """
+            )
+            # Pass 27: real per-country local pricing columns + safe one-time backfills
+            cur.execute(
+                """
+                ALTER TABLE price_intervals
+                  ADD COLUMN IF NOT EXISTS price_local INTEGER,
+                  ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'INR'
+                """
+            )
+            cur.execute(
+                """
+                UPDATE price_intervals
+                SET price_local = price_inr
+                WHERE price_local IS NULL
+                """
+            )
+            cur.execute(
+                """
+                ALTER TABLE tracked_routes
+                  ADD COLUMN IF NOT EXISTS slot5_typical_local INTEGER,
+                  ADD COLUMN IF NOT EXISTS slot5_low_local INTEGER,
+                  ADD COLUMN IF NOT EXISTS slot5_high_local INTEGER
+                """
+            )
+            cur.execute(
+                """
+                UPDATE tracked_routes
+                SET slot5_typical_local = COALESCE(slot5_typical_local, slot5_typical_inr),
+                    slot5_low_local = COALESCE(slot5_low_local, slot5_low_inr),
+                    slot5_high_local = COALESCE(slot5_high_local, slot5_high_inr)
+                WHERE currency = 'INR'
+                  AND (
+                    slot5_typical_local IS NULL
+                    OR slot5_low_local IS NULL
+                    OR slot5_high_local IS NULL
+                  )
+                """
+            )
+            cur.execute(
+                """
+                ALTER TABLE route_alert_subscriptions
+                  ADD COLUMN IF NOT EXISTS target_price_local INTEGER,
+                  ADD COLUMN IF NOT EXISTS pending_target_price_local INTEGER,
+                  ADD COLUMN IF NOT EXISTS last_alerted_price_local INTEGER,
+                  ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'INR'
+                """
+            )
+            cur.execute(
+                """
+                UPDATE route_alert_subscriptions
+                SET target_price_local = target_price_inr
+                WHERE target_price_local IS NULL
+                  AND target_price_inr IS NOT NULL
+                  AND currency = 'INR'
+                """
+            )
+            cur.execute(
+                """
+                UPDATE route_alert_subscriptions
+                SET last_alerted_price_local = last_alerted_price_inr
+                WHERE last_alerted_price_local IS NULL
+                  AND last_alerted_price_inr IS NOT NULL
+                  AND currency = 'INR'
                 """
             )
 
@@ -2398,8 +2676,11 @@ def build_alert_email(
     unsubscribe_url: str | None = None,
     flight_detail: dict[str, Any] | None = None,
     preferred_time_window: str = "ANY",
+    currency: str | None = None,
 ) -> tuple[str, str, str]:
-    """Build First Class Lounge HTML and plain-text fare alert email."""
+    """Build First Class Lounge HTML and plain-text fare alert email in route's native currency."""
+    route_currency = normalize_route_currency(currency or cheapest.currency)
+    current_price = cheapest.effective_local_price()
     logo_url = "https://avialedger.vercel.app/images/avialedger-logo.png"
     privacy_url = "https://avialedger.vercel.app/privacy"
     slug = f"{origin.lower()}-{destination.lower()}-{depart_str}"
@@ -2448,26 +2729,30 @@ def build_alert_email(
         else ""
     )
     ist_str = _format_ist_now()
+    price_text = format_native_price(current_price, route_currency)
 
     savings = 0
     pct_rounded = 0
-    if previous_price and previous_price > cheapest.price_inr:
-        savings = previous_price - cheapest.price_inr
+    if previous_price and previous_price > current_price:
+        savings = previous_price - current_price
         pct_rounded = round((savings / previous_price) * 100.0)
-        delta_line = f"Down ₹{savings:,} ({pct_rounded}% off) from ₹{previous_price:,}"
+        delta_line = (
+            f"Down {format_native_price(savings, route_currency)} "
+            f"({pct_rounded}% off) from {format_native_price(previous_price, route_currency)}"
+        )
     elif target_price:
-        delta_line = f"At or below your target price of ₹{target_price:,}"
+        delta_line = f"At or below your target price of {format_native_price(target_price, route_currency)}"
     else:
         delta_line = "Tracked automatically on AviaLedger"
 
     if trigger_type == "new_all_time_low":
-        subject = f"Lowest price yet: {origin_city} to {dest_city} at ₹{cheapest.price_inr:,}"
+        subject = f"Lowest price yet: {origin_city} to {dest_city} at {price_text}"
     elif savings > 0 and pct_rounded > 0:
-        subject = f"Price drop: {origin_city} to {dest_city} is now ₹{cheapest.price_inr:,} ({pct_rounded}% off)"
+        subject = f"Price drop: {origin_city} to {dest_city} is now {price_text} ({pct_rounded}% off)"
     elif trigger_type == "target_hit":
-        subject = f"Target hit: {origin_city} to {dest_city} is now ₹{cheapest.price_inr:,}"
+        subject = f"Target hit: {origin_city} to {dest_city} is now {price_text}"
     else:
-        subject = f"Price drop: {origin_city} to {dest_city} is now ₹{cheapest.price_inr:,}"
+        subject = f"Price drop: {origin_city} to {dest_city} is now {price_text}"
 
     safe_origin_title = html.escape(origin_title, quote=True)
     safe_dest_title = html.escape(dest_title, quote=True)
@@ -2476,6 +2761,7 @@ def build_alert_email(
     safe_flight = html.escape(flight_label, quote=True)
     safe_stops = html.escape(stops_label, quote=True)
     safe_delta = html.escape(delta_line, quote=True)
+    safe_price_html = html.escape(price_text, quote=True)
     safe_ist = html.escape(str(ist_str), quote=True)
     safe_route_url = html.escape(route_url, quote=True)
     safe_logo_url = html.escape(logo_url, quote=True)
@@ -2502,7 +2788,7 @@ def build_alert_email(
         f"{origin_title} to {dest_title}\n"
         f"{plain_meta}\n"
         + (f"{window_note}\n" if window_note else "")
-        + f"Current lowest price: ₹{cheapest.price_inr:,}\n"
+        + f"Current lowest price: {price_text}\n"
         f"{delta_line}\n"
         f"Checked on {ist_str}\n"
         f"View Price History: {route_url}\n\n"
@@ -2521,7 +2807,7 @@ def build_alert_email(
       <div style="font-size:12px;color:#A89C8E;margin-bottom:16px;">{meta_html}</div>
       <div style="background:#15100C;border:1px solid rgba(232,214,179,0.16);border-radius:12px;padding:16px;margin-bottom:18px;">
         <div style="font-size:11px;color:#A89C8E;">Current lowest price</div>
-        <div style="font-size:28px;font-weight:700;color:#34D399;margin-top:2px;">&#8377;{cheapest.price_inr:,}</div>
+        <div style="font-size:28px;font-weight:700;color:#34D399;margin-top:2px;">{safe_price_html}</div>
         <div style="font-size:12px;color:#E6C999;margin-top:6px;">{safe_delta}</div>
         {window_html}
       </div>
@@ -2594,6 +2880,7 @@ def _evaluate_trigger(
     notify_on_drop: bool,
     prior_active_price: int | None,
     prior_min_price: int | None,
+    currency: str = "INR",
 ) -> str | None:
     if target_price is not None and cheapest_price <= target_price:
         return "target_hit"
@@ -2601,9 +2888,10 @@ def _evaluate_trigger(
         return None
     if prior_min_price is not None and cheapest_price < prior_min_price:
         return "new_all_time_low"
+    min_drop = get_min_drop_for_currency(currency)
     if (
         prior_active_price is not None
-        and (prior_active_price - cheapest_price) >= 500
+        and (prior_active_price - cheapest_price) >= min_drop
         and ((prior_active_price - cheapest_price) / prior_active_price) >= 0.10
     ):
         return "price_drop"
@@ -2626,18 +2914,23 @@ def pick_candidate_for_window(
         return (None, None)
     matching.sort(
         key=lambda f: (
-            int(f.get("priceInr") or 0),
+            int(f.get("priceLocal") or f.get("priceInr") or 0),
             int(f.get("stops") or 0),
             int(f.get("durationMin") or 0),
         )
     )
     best = matching[0]
+    best_currency = normalize_route_currency(best.get("currency") or cheapest.currency)
+    best_local = int(best.get("priceLocal") or best.get("priceInr") or cheapest.effective_local_price())
+    best_inr = int(best.get("priceInr") or convert_local_to_inr(best_local, best_currency))
     itin = ParsedItinerary(
         airline_code=str(best.get("airlineCode") or cheapest.airline_code)[:8],
         flight_numbers=str(best.get("flightNumbers") or cheapest.flight_numbers)[:48],
         stops=int(best.get("stops") or 0),
         duration_min=int(best.get("durationMin") or 0),
-        price_inr=int(best.get("priceInr") or cheapest.price_inr),
+        price_inr=best_inr,
+        price_local=best_local,
+        currency=best_currency,
     )
     return (itin, best)
 
@@ -2657,6 +2950,7 @@ def maybe_dispatch_route_alert(
     """Dispatch individual Brevo alerts to active subscribers plus owner fallback."""
     global _EMAILS_SENT_THIS_RUN
     route_id = str(route["route_id"])
+    route_currency = normalize_route_currency(route.get("currency") or cheapest.currency)
     api_key = os.environ.get("BREVO_API_KEY", "").strip()
     sender_email = os.environ.get("BREVO_SENDER_EMAIL", "").strip()
     owner_email = os.environ.get("ALERT_RECIPIENT_EMAIL", "").strip()
@@ -2666,9 +2960,14 @@ def maybe_dispatch_route_alert(
     with conn.cursor() as cur:
         cur.execute(
             """
-            SELECT id, email, target_price_inr, notify_on_drop,
+            SELECT id, email,
+                   target_price_inr, target_price_local,
+                   currency,
+                   notify_on_drop,
                    preferred_time_window,
-                   unsubscribe_token, last_alerted_price_inr, last_alerted_at
+                   unsubscribe_token,
+                   last_alerted_price_inr, last_alerted_price_local,
+                   last_alerted_at
             FROM route_alert_subscriptions
             WHERE route_id = %s
               AND is_active = TRUE
@@ -2689,7 +2988,13 @@ def maybe_dispatch_route_alert(
 
         sub_id = str(sub["id"])
         sub_email = str(sub["email"]).strip().lower()
-        sub_target = int(sub["target_price_inr"]) if sub.get("target_price_inr") is not None else None
+        sub_currency = normalize_route_currency(sub.get("currency") or route_currency)
+        if sub.get("target_price_local") is not None:
+            sub_target: int | None = int(sub["target_price_local"])
+        elif sub_currency == "INR" and sub.get("target_price_inr") is not None:
+            sub_target = int(sub["target_price_inr"])
+        else:
+            sub_target = None
         sub_notify_drop = bool(sub.get("notify_on_drop", True))
         sub_window = normalize_time_window(sub.get("preferred_time_window"))
         sub_token = str(sub.get("unsubscribe_token") or "").strip()
@@ -2700,18 +3005,24 @@ def maybe_dispatch_route_alert(
         if candidate is None:
             continue
 
+        candidate_local = candidate.effective_local_price()
         trigger_type = _evaluate_trigger(
-            candidate.price_inr,
+            candidate_local,
             sub_target,
             sub_notify_drop,
             prior_active_price,
             prior_min_price,
+            currency=route_currency,
         )
         if not trigger_type:
             continue
 
         last_at = sub.get("last_alerted_at")
-        last_price = sub.get("last_alerted_price_inr")
+        last_price = (
+            sub.get("last_alerted_price_local")
+            if sub.get("last_alerted_price_local") is not None
+            else (sub.get("last_alerted_price_inr") if sub_currency == "INR" else None)
+        )
         if last_at is not None and last_price is not None:
             if isinstance(last_at, datetime):
                 last_at_utc = last_at if last_at.tzinfo else last_at.replace(tzinfo=timezone.utc)
@@ -2723,7 +3034,7 @@ def maybe_dispatch_route_alert(
             if (
                 last_at_utc is not None
                 and (now_utc - last_at_utc) < timedelta(hours=24)
-                and int(last_price) <= candidate.price_inr
+                and int(last_price) <= candidate_local
             ):
                 continue
 
@@ -2733,8 +3044,8 @@ def maybe_dispatch_route_alert(
                 route_id,
                 trigger_type,
                 candidate.price_inr,
-                prior_active_price,
-                sub_target,
+                convert_local_to_inr(prior_active_price, route_currency) if prior_active_price is not None else None,
+                convert_local_to_inr(sub_target, route_currency) if sub_target is not None else None,
                 sub_email,
                 "skipped_no_key",
                 None,
@@ -2760,6 +3071,7 @@ def maybe_dispatch_route_alert(
             unsubscribe_url=unsub_url,
             flight_detail=candidate_detail,
             preferred_time_window=sub_window,
+            currency=route_currency,
         )
         ok, msg_id, err_msg = send_brevo_email(
             subject, html_content, text_content, to_email=sub_email
@@ -2772,19 +3084,20 @@ def maybe_dispatch_route_alert(
                         """
                         UPDATE route_alert_subscriptions
                         SET last_alerted_price_inr = %s,
+                            last_alerted_price_local = %s,
                             last_alerted_at = NOW(),
                             updated_at = NOW()
                         WHERE id = %s
                         """,
-                        (candidate.price_inr, sub_id),
+                        (candidate.price_inr, candidate_local, sub_id),
                     )
         _record_alert_log(
             conn,
             route_id,
             trigger_type,
             candidate.price_inr,
-            prior_active_price,
-            sub_target,
+            convert_local_to_inr(prior_active_price, route_currency) if prior_active_price is not None else None,
+            convert_local_to_inr(sub_target, route_currency) if sub_target is not None else None,
             sub_email,
             "sent" if ok else "error",
             msg_id,
@@ -2793,7 +3106,7 @@ def maybe_dispatch_route_alert(
         )
         print(
             f"[ALERT] {origin}->{destination} ({trigger_type}, sub, window={sub_window}) | "
-            f"price=INR {candidate.price_inr:,} | status={'sent' if ok else 'error'} | "
+            f"price={route_currency} {candidate_local:,} | status={'sent' if ok else 'error'} | "
             f"to={_mask_email_for_log(sub_email)} | err={err_msg or 'none'}"
         )
 
@@ -2803,14 +3116,16 @@ def maybe_dispatch_route_alert(
     if _EMAILS_SENT_THIS_RUN >= MAX_EMAILS_PER_RUN:
         return
 
-    raw_target = route.get("target_price_inr")
+    raw_target = route.get("target_price_inr") if route_currency == "INR" else None
     target_price = int(raw_target) if raw_target is not None else None
+    cheapest_local = cheapest.effective_local_price()
     trigger_type = _evaluate_trigger(
-        cheapest.price_inr,
+        cheapest_local,
         target_price,
         True,
         prior_active_price,
         prior_min_price,
+        currency=route_currency,
     )
     if not trigger_type:
         return
@@ -2838,8 +3153,8 @@ def maybe_dispatch_route_alert(
             route_id,
             trigger_type,
             cheapest.price_inr,
-            prior_active_price,
-            target_price,
+            convert_local_to_inr(prior_active_price, route_currency) if prior_active_price is not None else None,
+            convert_local_to_inr(target_price, route_currency) if target_price is not None else None,
             owner_email or None,
             "skipped_no_key",
             None,
@@ -2856,6 +3171,7 @@ def maybe_dispatch_route_alert(
         prior_active_price,
         target_price,
         source_layer,
+        currency=route_currency,
     )
     ok, msg_id, err_msg = send_brevo_email(
         subject, html_content, text_content, to_email=owner_email
@@ -2867,8 +3183,8 @@ def maybe_dispatch_route_alert(
         route_id,
         trigger_type,
         cheapest.price_inr,
-        prior_active_price,
-        target_price,
+        convert_local_to_inr(prior_active_price, route_currency) if prior_active_price is not None else None,
+        convert_local_to_inr(target_price, route_currency) if target_price is not None else None,
         owner_email,
         "sent" if ok else "error",
         msg_id,
@@ -2876,7 +3192,7 @@ def maybe_dispatch_route_alert(
     )
     print(
         f"[ALERT] {origin}->{destination} ({trigger_type}, owner) | "
-        f"price=INR {cheapest.price_inr:,} | status={'sent' if ok else 'error'} | "
+        f"price={route_currency} {cheapest_local:,} | status={'sent' if ok else 'error'} | "
         f"to={_mask_email_for_log(owner_email)} | err={err_msg or 'none'}"
     )
 

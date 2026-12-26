@@ -36,9 +36,12 @@ import {
 } from "@/components/ui/MotionPrimitives";
 import { getAirportCityName } from "@/lib/airports";
 import {
+  formatNativePrice,
+  getCountryDisplayName,
+} from "@/lib/regions";
+import {
   buildGoogleFlightsUrl,
   computePriceVerdict,
-  formatCompactInr,
   formatDisplayDate,
   formatStopsCount,
   formatStopsLabel,
@@ -70,10 +73,10 @@ export default function RouteDetailPage() {
     referenceNowIso,
   } = useRoutes();
   const {
+    country,
     currency,
     timezoneShort,
-    isConvertedCurrency,
-    formatFare,
+    formatRouteFare,
     formatDateTime,
     isWatched,
     toggleWatch,
@@ -82,9 +85,9 @@ export default function RouteDetailPage() {
 
   useEffect(() => {
     if (slug) {
-      void loadRouteDetail(slug);
+      void loadRouteDetail(slug, false, country);
     }
-  }, [slug, loadRouteDetail]);
+  }, [slug, country, loadRouteDetail]);
 
   const [showAllRows, setShowAllRows] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -143,9 +146,11 @@ export default function RouteDetailPage() {
       let hasActive = false;
       for (const item of list) {
         if (item.validTo === null) hasActive = true;
+        const itemP = item.priceLocal ?? item.priceInr;
+        const chP = cheapest.priceLocal ?? cheapest.priceInr;
         if (
-          item.priceInr < cheapest.priceInr ||
-          (item.priceInr === cheapest.priceInr &&
+          itemP < chP ||
+          (itemP === chP &&
             new Date(item.validFrom).getTime() >
               new Date(cheapest.validFrom).getTime())
         ) {
@@ -166,7 +171,9 @@ export default function RouteDetailPage() {
 
     return picked.map((entry, idx) => {
       const prev = picked[idx + 1] ?? null;
-      const deltaInr = prev ? entry.iv.priceInr - prev.iv.priceInr : null;
+      const curP = entry.iv.priceLocal ?? entry.iv.priceInr;
+      const prevP = prev ? (prev.iv.priceLocal ?? prev.iv.priceInr) : null;
+      const deltaInr = prevP !== null ? curP - prevP : null;
       return {
         iv: entry.iv,
         flightCount: entry.flightCount,
@@ -197,27 +204,42 @@ export default function RouteDetailPage() {
     );
   }
 
+  const best = metrics.currentBestInterval;
   const originCity = getAirportCityName(route.origin);
   const destCity = getAirportCityName(route.destination);
+  const routeCurrency = String(route.currency || "INR").trim().toUpperCase() || "INR";
+  const routeCountryName = getCountryDisplayName(route.posCountry || "IN");
+  const isCrossRegionConverted = routeCurrency !== currency;
+  const currentLocal =
+    route.currentPriceLocal ??
+    best?.priceLocal ??
+    metrics.currentPriceInr;
+  const typicalLowLocal = route.slot5LowLocal ?? route.slot5LowInr;
+  const typicalHighLocal = route.slot5HighLocal ?? route.slot5HighInr;
+  const typicalMidLocal = route.slot5TypicalLocal ?? route.slot5TypicalInr;
 
   const googleFlightsUrl = buildGoogleFlightsUrl(
     route.origin,
     route.destination,
     route.departDate,
-    route.stopsBucket
+    route.stopsBucket,
+    routeCurrency,
+    route.posCountry || "IN"
   );
 
-  const best = metrics.currentBestInterval;
   const verdict = computePriceVerdict(
-    metrics.currentPriceInr,
-    route.slot5LowInr,
-    route.slot5HighInr
+    currentLocal,
+    typicalLowLocal,
+    typicalHighLocal
   );
 
   const lowPrice =
-    route.historicalLowInr ?? metrics.lowestWindow?.priceInr ?? null;
+    route.historicalLowLocal ??
+    route.historicalLowInr ??
+    metrics.lowestWindow?.priceInr ??
+    null;
   const lowAt = route.historicalLowAt ?? metrics.lowestWindow?.startedAt ?? null;
-  const highPrice = route.historicalHighInr ?? null;
+  const highPrice = route.historicalHighLocal ?? route.historicalHighInr ?? null;
 
   const cabinLabel =
     route.cabin === "PREMIUM_ECONOMY"
@@ -287,10 +309,15 @@ export default function RouteDetailPage() {
                 {formatDisplayDate(route.departDate)}
                 {personalTarget !== null && (
                   <span className="ml-2 inline-flex items-center rounded-full border border-[#E6C999]/30 bg-[#E6C999]/10 px-2.5 py-0.5 text-[11px] font-medium text-[#E6C999] tabular-nums">
-                    Your target: {formatFare(personalTarget)}
+                    Your target: {formatRouteFare(personalTarget, routeCurrency)}
                   </span>
                 )}
               </p>
+              {isCrossRegionConverted && (
+                <p className="inline-flex items-center rounded-full border border-[#E8D6B3]/[0.14] bg-[#19130E]/85 px-2.5 py-0.5 text-[11px] font-medium text-[#E6C999]">
+                  Tracked in {routeCountryName} ({routeCurrency}) · Converted to {currency}
+                </p>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto shrink-0">
@@ -348,8 +375,8 @@ export default function RouteDetailPage() {
       <section className="anim-rise anim-delay-1 rounded-2xl border border-[#E8D6B3]/[0.11] overflow-hidden grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#E8D6B3]/[0.09]">
         <div className="bg-[#15100C] p-4 sm:p-5 space-y-1.5">
           <div className="text-xs text-[#A89C8E]">Current Fare</div>
-          <div className="text-xl sm:text-2xl font-semibold text-[#F6F1E9]">
-            <AnimatedCurrency value={metrics.currentPriceInr} />
+          <div className="text-xl sm:text-2xl font-semibold text-[#F6F1E9] tabular-nums">
+            <AnimatedCurrency value={currentLocal} sourceCurrency={routeCurrency} />
           </div>
           <div className="text-[11px] text-[#74685C] leading-snug">
             <div>
@@ -367,23 +394,27 @@ export default function RouteDetailPage() {
         <div className="bg-[#15100C] p-4 sm:p-5 space-y-1.5">
           <div className="text-xs text-[#A89C8E]">Typical Range</div>
           <div className="text-lg sm:text-xl font-semibold tabular-nums text-[#F6F1E9] leading-snug">
-            {formatFare(route.slot5LowInr)} –{" "}
-            {formatFare(route.slot5HighInr)}
+            {formatRouteFare(typicalLowLocal, routeCurrency)} –{" "}
+            {formatRouteFare(typicalHighLocal, routeCurrency)}
           </div>
           <div className="text-[11px] text-[#74685C]">
-            Average {formatFare(route.slot5TypicalInr)}
+            Average {formatRouteFare(typicalMidLocal, routeCurrency)}
           </div>
         </div>
 
         <div className="bg-[#15100C] p-4 sm:p-5 space-y-1.5">
           <div className="text-xs text-[#A89C8E]">All-Time Low</div>
-          <div className="text-xl sm:text-2xl font-semibold text-[#34D399]">
-            {lowPrice !== null ? <AnimatedCurrency value={lowPrice} /> : "—"}
+          <div className="text-xl sm:text-2xl font-semibold text-[#34D399] tabular-nums">
+            {lowPrice !== null ? (
+              <AnimatedCurrency value={lowPrice} sourceCurrency={routeCurrency} />
+            ) : (
+              "—"
+            )}
           </div>
           <div className="text-[11px] text-[#74685C] tabular-nums leading-snug">
             {lowAt ? formatDateTime(lowAt).split(",")[0] : "—"}
             {highPrice !== null
-              ? ` · High ${formatFare(highPrice)}`
+              ? ` · High ${formatRouteFare(highPrice, routeCurrency)}`
               : ""}
           </div>
         </div>
@@ -410,9 +441,10 @@ export default function RouteDetailPage() {
             </h2>
             <p className="text-xs text-[#A89C8E]">
               Tracked fare changes over time in {currency}
-              {isConvertedCurrency && (
+              {isCrossRegionConverted && (
                 <span className="ml-1.5 text-[#74685C]">
-                  · Converted from {formatCompactInr(metrics.currentPriceInr)}
+                  · Tracked in {routeCountryName} ({routeCurrency}), converted from{" "}
+                  {formatNativePrice(currentLocal, routeCurrency)}
                 </span>
               )}
             </p>
@@ -433,6 +465,7 @@ export default function RouteDetailPage() {
             routeSlug={route.slug}
             origin={route.origin}
             destination={route.destination}
+            routeCurrency={routeCurrency}
             selectedTimeWindow={alertWindowReq}
           />
         </div>
@@ -444,6 +477,7 @@ export default function RouteDetailPage() {
           origin={route.origin}
           destination={route.destination}
           departDate={route.departDate}
+          routeCurrency={routeCurrency}
           flights={route.latestFlights ?? []}
           updatedAt={route.latestFlightsUpdatedAt}
           fallbackIntervals={intervals}
@@ -508,18 +542,18 @@ export default function RouteDetailPage() {
                       )}
                     </td>
                     <td className="py-3.5 px-3 text-right font-semibold tabular-nums text-[#F6F1E9] whitespace-nowrap">
-                      {formatFare(iv.priceInr)}
+                      {formatRouteFare(iv.priceLocal ?? iv.priceInr, iv.currency ?? routeCurrency)}
                     </td>
                     <td className="py-3.5 px-3 text-right text-[11px] tabular-nums whitespace-nowrap">
                       {deltaInr === null || deltaInr === 0 ? (
                         <span className="text-[#74685C]">—</span>
                       ) : deltaInr < 0 ? (
                         <span className="text-[#34D399]">
-                          -{formatFare(Math.abs(deltaInr))}
+                          -{formatRouteFare(Math.abs(deltaInr), iv.currency ?? routeCurrency)}
                         </span>
                       ) : (
                         <span className="text-[#F07167]">
-                          +{formatFare(deltaInr)}
+                          +{formatRouteFare(deltaInr, iv.currency ?? routeCurrency)}
                         </span>
                       )}
                     </td>
@@ -577,11 +611,11 @@ export default function RouteDetailPage() {
                         }`}
                       >
                         {deltaInr < 0 ? "-" : "+"}
-                        {formatFare(Math.abs(deltaInr))}
+                        {formatRouteFare(Math.abs(deltaInr), iv.currency ?? routeCurrency)}
                       </span>
                     )}
                     <span className="text-sm font-semibold tabular-nums text-[#F6F1E9]">
-                      {formatFare(iv.priceInr)}
+                      {formatRouteFare(iv.priceLocal ?? iv.priceInr, iv.currency ?? routeCurrency)}
                     </span>
                   </div>
                 </div>

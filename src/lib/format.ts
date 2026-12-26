@@ -457,7 +457,9 @@ export function buildGoogleFlightsUrl(
   origin: string,
   destination: string,
   departDate: string,
-  stopsBucket: StopsBucket
+  stopsBucket: StopsBucket,
+  currency = "INR",
+  glCountry = "IN"
 ): string {
   const stopsText =
     stopsBucket === "NONSTOP"
@@ -479,5 +481,7 @@ export function buildGoogleFlightsUrl(
     .filter(Boolean)
     .join(" ");
 
-  return `https://www.google.com/travel/flights?q=${encodeURIComponent(query)}&curr=INR&gl=IN&hl=en-IN`;
+  const curr = String(currency || "INR").trim().toUpperCase();
+  const gl = String(glCountry || "IN").trim().toUpperCase().slice(0, 2);
+  return `https://www.google.com/travel/flights?q=${encodeURIComponent(query)}&curr=${encodeURIComponent(curr)}&gl=${encodeURIComponent(gl)}&hl=en`;
 }

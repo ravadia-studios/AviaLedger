@@ -21,6 +21,7 @@ interface DailyFlightsListProps {
   origin: string;
   destination: string;
   departDate: string;
+  routeCurrency?: string;
   flights: DailyFlightOption[];
   updatedAt?: string | null;
   fallbackIntervals: PriceInterval[];
@@ -31,15 +32,19 @@ export function DailyFlightsList({
   origin,
   destination,
   departDate,
+  routeCurrency = "INR",
   flights,
   updatedAt,
   fallbackIntervals,
   onAlertForWindow,
 }: DailyFlightsListProps) {
-  const { formatFare, formatDateTime } = usePersonalization();
+  const { formatRouteFare, formatDateTime } = usePersonalization();
   const [activeSlot, setActiveSlot] = useState<TimeWindow>("ANY");
   const [nonstopOnly, setNonstopOnly] = useState(false);
   const [sortBy, setSortBy] = useState<SortMode>("cheapest");
+
+  const getFlightLocal = (f: DailyFlightOption) => f.priceLocal ?? f.priceInr;
+  const getFlightCurrency = (f: DailyFlightOption) => f.currency ?? routeCurrency;
 
   const formattedDate = formatDisplayDate(departDate);
 
@@ -47,11 +52,14 @@ export function DailyFlightsList({
   const fallbackOptions = useMemo(() => {
     const active = fallbackIntervals.filter((iv) => iv.validTo === null);
     const source = active.length > 0 ? active : fallbackIntervals.slice(0, 3);
-    const sorted = [...source].sort((a, b) => a.priceInr - b.priceInr);
+    const sorted = [...source].sort(
+      (a, b) => (a.priceLocal ?? a.priceInr) - (b.priceLocal ?? b.priceInr)
+    );
     const seen = new Set<string>();
     const unique: PriceInterval[] = [];
     for (const iv of sorted) {
-      const k = `${iv.airlineCode}-${iv.flightNumbers}-${iv.stops}-${iv.priceInr}`;
+      const p = iv.priceLocal ?? iv.priceInr;
+      const k = `${iv.airlineCode}-${iv.flightNumbers}-${iv.stops}-${p}`;
       if (seen.has(k)) continue;
       seen.add(k);
       unique.push(iv);
@@ -72,13 +80,14 @@ export function DailyFlightsList({
     };
 
     for (const f of base) {
-      if (stats.ANY.minPrice === null || f.priceInr < stats.ANY.minPrice) {
-        stats.ANY.minPrice = f.priceInr;
+      const fp = f.priceLocal ?? f.priceInr;
+      if (stats.ANY.minPrice === null || fp < stats.ANY.minPrice) {
+        stats.ANY.minPrice = fp;
       }
       const bucket = stats[f.timeSlot];
       bucket.count += 1;
-      if (bucket.minPrice === null || f.priceInr < bucket.minPrice) {
-        bucket.minPrice = f.priceInr;
+      if (bucket.minPrice === null || fp < bucket.minPrice) {
+        bucket.minPrice = fp;
       }
     }
     return stats;
@@ -93,18 +102,19 @@ export function DailyFlightsList({
       copy.sort(
         (a, b) =>
           parseTimeToMinutes(a.departureTime) -
-            parseTimeToMinutes(b.departureTime) || a.priceInr - b.priceInr
+            parseTimeToMinutes(b.departureTime) ||
+          (a.priceLocal ?? a.priceInr) - (b.priceLocal ?? b.priceInr)
       );
     } else if (sortBy === "fastest") {
       copy.sort(
         (a, b) =>
           (a.durationMin || 9999) - (b.durationMin || 9999) ||
-          a.priceInr - b.priceInr
+          (a.priceLocal ?? a.priceInr) - (b.priceLocal ?? b.priceInr)
       );
     } else {
       copy.sort(
         (a, b) =>
-          a.priceInr - b.priceInr ||
+          (a.priceLocal ?? a.priceInr) - (b.priceLocal ?? b.priceInr) ||
           a.stops - b.stops ||
           a.durationMin - b.durationMin
       );
@@ -114,7 +124,7 @@ export function DailyFlightsList({
 
   const overallLowestPrice = useMemo(() => {
     if (filteredFlights.length === 0) return null;
-    return Math.min(...filteredFlights.map((f) => f.priceInr));
+    return Math.min(...filteredFlights.map((f) => f.priceLocal ?? f.priceInr));
   }, [filteredFlights]);
 
   return (
@@ -188,7 +198,7 @@ export function DailyFlightsList({
                     </div>
                   </div>
                   <div className="text-sm font-semibold tabular-nums text-[#F6F1E9] shrink-0">
-                    {formatFare(iv.priceInr)}
+                    {formatRouteFare(iv.priceLocal ?? iv.priceInr, iv.currency ?? routeCurrency)}
                   </div>
                 </div>
               ))}
@@ -226,7 +236,7 @@ export function DailyFlightsList({
                   >
                     {stat.count}
                     {stat.minPrice !== null
-                      ? ` · From ${formatFare(stat.minPrice)}`
+                      ? ` · From ${formatRouteFare(stat.minPrice, routeCurrency)}`
                       : " · None"}
                   </div>
                 </button>
@@ -287,12 +297,14 @@ export function DailyFlightsList({
           ) : (
             <div className="divide-y divide-[#E8D6B3]/[0.07] rounded-xl border border-[#E8D6B3]/[0.09] bg-[#120D0A]/55 overflow-hidden">
               {filteredFlights.map((flight) => {
+                const flightPrice = getFlightLocal(flight);
+                const flightCurr = getFlightCurrency(flight);
                 const isLowest =
                   overallLowestPrice !== null &&
-                  flight.priceInr === overallLowestPrice;
+                  flightPrice === overallLowestPrice;
                 const delta =
                   overallLowestPrice !== null
-                    ? flight.priceInr - overallLowestPrice
+                    ? flightPrice - overallLowestPrice
                     : 0;
                 return (
                   <div
@@ -354,10 +366,12 @@ export function DailyFlightsList({
                             isLowest ? "text-[#34D399]" : "text-[#F6F1E9]"
                           }`}
                         >
-                          {formatFare(flight.priceInr)}
+                          {formatRouteFare(flightPrice, flightCurr)}
                         </div>
                         <div className="text-[10px] tabular-nums text-[#74685C]">
-                          {delta > 0 ? `+${formatFare(delta)} vs lowest` : "Lowest"}
+                          {delta > 0
+                            ? `+${formatRouteFare(delta, flightCurr)} vs lowest`
+                            : "Lowest"}
                         </div>
                       </div>
 
