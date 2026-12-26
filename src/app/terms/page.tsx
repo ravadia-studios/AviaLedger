@@ -73,7 +73,7 @@ export default function TermsOfServicePage() {
           Terms of Service
         </h1>
         <p className="text-xs text-[#74685C]">
-          Last updated: December 24, 2026 · Operated by {PUBLISHER_NAME}
+          Last updated: December 26, 2026 · Operated by {PUBLISHER_NAME}
         </p>
       </header>
 
@@ -110,14 +110,18 @@ export default function TermsOfServicePage() {
 
         <section className="space-y-2.5">
           <h2 className="font-editorial text-2xl font-semibold text-[#F6F1E9]">
-            3. Availability &amp; Accuracy
+            3. Schedules, Currency Rates &amp; Email Alerts
           </h2>
           <p className="text-[#A89C8E]">
             {SITE_NAME} is provided on an &ldquo;as is&rdquo; and &ldquo;as
-            available&rdquo; basis. We do not guarantee uninterrupted uptime,
-            continuous polling of every route, timely delivery of email alerts,
-            or that any displayed fare will remain available when you check out
-            with an airline or booking site.
+            available&rdquo; basis. Daily flight schedules display departure and
+            arrival times in each airport&apos;s local time zone, and regional
+            currency amounts use cached approximate reference rates. Email price
+            alerts (including optional preferred departure time windows) are
+            delivered on a best-effort basis. We do not guarantee uninterrupted
+            uptime, continuous checking of every route, timely delivery of email
+            alerts, or that any displayed fare or seat will remain available
+            when you check out with an airline or booking site.
           </p>
         </section>
 

@@ -433,7 +433,6 @@ export default function RouteDetailPage() {
             routeSlug={route.slug}
             origin={route.origin}
             destination={route.destination}
-            initialSubscriberCount={route.alertSubscriberCount ?? 0}
             selectedTimeWindow={alertWindowReq}
           />
         </div>

@@ -8,9 +8,6 @@ export type SourceLayer =
   | "GOOGLE_FLIGHTS_WEB"
   | "GRPC_BATCH"
   | "SLOT5_BACKFILL"
-  | "serpapi_gf"
-  | "playwright_gf"
-  | "google_flights_ssr"
   | (string & {});
 export type PollStatus =
   | "OK"
@@ -63,9 +60,7 @@ export interface TrackedRoute {
   historicalLowAt?: string | null;
   historicalHighInr?: number | null;
   historicalHighAt?: string | null;
-  latestSourceLayer?: string | null;
   lastCheckedAt?: string | null;
-  alertSubscriberCount?: number;
   // Optional slim summary fields populated by GET /api/routes?view=summary
   currentPriceInr?: number | null;
   currentBestAirlineCode?: string | null;

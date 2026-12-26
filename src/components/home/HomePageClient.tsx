@@ -972,15 +972,9 @@ export function HomePageClient() {
 
                       <Link
                         href={`/route/${featuredRoute.slug}`}
-                        className={`hidden sm:inline-flex rounded-full border px-3 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 transition-colors ${
-                          (featuredRoute.alertSubscriberCount ?? 0) > 0
-                            ? "border-[#34D399]/25 bg-[#34D399]/12 text-[#34D399]"
-                            : "border-[#E8D6B3]/18 bg-[#221B15] text-[#E6C999] hover:border-[#E8D6B3]/35"
-                        }`}
+                        className="hidden sm:inline-flex rounded-full border border-[#E8D6B3]/18 bg-[#221B15] px-3 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 text-[#E6C999] hover:border-[#E8D6B3]/35 transition-colors"
                       >
-                        {(featuredRoute.alertSubscriberCount ?? 0) > 0
-                          ? `Alert Active · ${featuredRoute.alertSubscriberCount}`
-                          : "Set Alert"}
+                        Set Alert
                       </Link>
                     </div>
                   </div>
@@ -1878,7 +1872,6 @@ export function HomePageClient() {
                       route.slot5LowInr,
                       route.slot5HighInr
                     );
-                    const subs = route.alertSubscriberCount ?? 0;
                     const watched = isWatched(route.slug);
                     const personalTarget = getPersonalTarget(route.slug);
 
@@ -1997,16 +1990,10 @@ export function HomePageClient() {
 
                         <td className="py-4 pl-3 pr-5 text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-2.5">
-                            {subs > 0 ? (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-[#E6C999]/25 bg-[#E6C999]/10 px-2 py-0.5 text-[11px] tabular-nums text-[#E6C999]">
-                                <Bell className="h-3 w-3" />
-                                {subs}
-                              </span>
-                            ) : (
-                              <span className="text-[11px] text-[#74685C] group-hover:text-[#E6C999] transition-colors">
-                                Set alert
-                              </span>
-                            )}
+                            <span className="inline-flex items-center gap-1 text-[11px] text-[#74685C] group-hover:text-[#E6C999] transition-colors">
+                              <Bell className="h-3 w-3" />
+                              Set alert
+                            </span>
                             <ArrowRight className="h-4 w-4 text-[#74685C] group-hover:text-[#E6C999] group-hover:translate-x-0.5 transition-all" />
                           </div>
                         </td>
@@ -2084,7 +2071,6 @@ export function HomePageClient() {
                 route.slot5LowInr,
                 route.slot5HighInr
               );
-              const subs = route.alertSubscriberCount ?? 0;
               const watched = isWatched(route.slug);
               const personalTarget = getPersonalTarget(route.slug);
 
@@ -2149,12 +2135,6 @@ export function HomePageClient() {
                       {formatStopsLabel(route.stopsBucket)}
                     </span>
                     <div className="flex items-center gap-2">
-                      {subs > 0 && (
-                        <span className="inline-flex items-center gap-1 text-[#A89C8E]">
-                          <Bell className="h-3 w-3 text-[#E6C999]" />
-                          {subs}
-                        </span>
-                      )}
                       <VerdictPill label={verdict.label} tone={verdict.tone} />
                     </div>
                   </div>

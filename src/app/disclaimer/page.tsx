@@ -73,7 +73,7 @@ export default function DisclaimerPage() {
           Fare Data &amp; Currency Disclaimer
         </h1>
         <p className="text-xs text-[#74685C]">
-          Last updated: December 24, 2026 · Operated by {PUBLISHER_NAME}
+          Last updated: December 26, 2026 · Operated by {PUBLISHER_NAME}
         </p>
       </header>
 
@@ -92,26 +92,28 @@ export default function DisclaimerPage() {
 
         <section className="space-y-2.5">
           <h2 className="font-editorial text-2xl font-semibold text-[#F6F1E9]">
-            2. Periodic Fare Polls (Not Live Seat Inventory)
+            2. Periodic Fare Checks &amp; Daily Schedules
           </h2>
           <p className="text-[#A89C8E]">
-            Prices displayed in {SITE_NAME} are sampled periodically via
-            automated checks against public flight listings. They are not live
-            airline reservation feeds. Final checkout prices may differ due to
-            dynamic seat inventory, baggage allowances, seat selection fees, or
-            payment surcharges.
+            Prices and daily flight schedules displayed in {SITE_NAME} are
+            sampled periodically from public flight listings. They are not live
+            airline reservation feeds. Departure and arrival times are shown in
+            each airport&apos;s local time zone, and email alerts are sent on a
+            best-effort basis. Final checkout prices and seat availability may
+            change before booking due to dynamic inventory, baggage rules, seat
+            selection fees, or payment surcharges.
           </p>
         </section>
 
         <section className="space-y-2.5">
           <h2 className="font-editorial text-2xl font-semibold text-[#F6F1E9]">
-            3. Indicative Multi-Currency Conversion
+            3. Approximate Multi-Currency Conversion
           </h2>
           <p className="text-[#A89C8E]">
             Underlying fare tracking and database storage operate strictly in
             Indian Rupees (<strong className="text-[#F6F1E9]">INR</strong>).
             When you view fares in <strong className="text-[#F6F1E9]">USD, GBP, EUR, AED, or SGD</strong>,
-            amounts are converted using cached indicative exchange rates for
+            amounts are converted using cached approximate reference rates for
             display convenience. Your bank, card issuer, or booking provider may
             apply a different exchange rate or foreign transaction fee.
           </p>

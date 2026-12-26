@@ -54,7 +54,7 @@ function AppFooter() {
                 className={`h-1.5 w-1.5 rounded-full ${
                   isHydrating
                     ? "bg-[#E6C999]/70"
-                    : dataSource === "neon"
+                    : dataSource === "live"
                       ? "bg-[#34D399]"
                       : "bg-[#74685C]"
                 }`}
@@ -62,7 +62,7 @@ function AppFooter() {
               <span>
                 {isHydrating
                   ? `Syncing · ${currency} / ${timezoneShort}`
-                  : dataSource === "neon"
+                  : dataSource === "live"
                     ? `Live · ${currency} / ${timezoneShort}`
                     : `Offline · ${currency} / ${timezoneShort}`}
               </span>

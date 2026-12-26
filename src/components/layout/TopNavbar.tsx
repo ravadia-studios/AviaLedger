@@ -65,14 +65,31 @@ export function TopNavbar({ onOpenPalette }: { onOpenPalette: () => void }) {
   }, [regionOpen]);
 
   const liveDotClass =
-    dataSource === "neon" ? "bg-[#34D399]" : "bg-[#E6C999]/75";
+    dataSource === "live" ? "bg-[#34D399]" : "bg-[#E6C999]/75";
+
+  const handleLogoClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+      return;
+    }
+    e.preventDefault();
+    if (window.location.pathname === "/" && !window.location.search) {
+      window.location.reload();
+    } else {
+      window.location.assign("/");
+    }
+  };
 
   return (
     <header className="sticky top-0 z-40 w-full bg-[#0D0A08]/88 backdrop-blur-md border-b border-[#E8D6B3]/[0.09]">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 relative">
         <div className="flex h-16 items-center justify-between gap-3">
-          {/* Left: Split-Wing Ledger "A" Brand Lockup */}
-          <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
+          {/* Left: Split-Wing Ledger "A" Brand Lockup (full refresh to homepage) */}
+          <a
+            href="/"
+            aria-label="AviaLedger home, refresh page"
+            onClick={handleLogoClick}
+            className="flex items-center gap-2.5 shrink-0 group"
+          >
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#16110D] border border-[#E8D6B3]/15">
               <BrandLogo size={24} />
             </span>
@@ -84,7 +101,7 @@ export function TopNavbar({ onOpenPalette }: { onOpenPalette: () => void }) {
                 by Ravadia Studios
               </div>
             </div>
-          </Link>
+          </a>
 
           {/* Center: Smoked-Bronze Pill Nav */}
           <nav

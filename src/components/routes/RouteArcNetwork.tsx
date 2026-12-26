@@ -149,10 +149,25 @@ export function RouteArcNetwork({
 
   const [networkMode, setNetworkMode] = useState<"region" | "global">("region");
   const [activeArcId, setActiveArcId] = useState<string | null>(null);
+  const [isPaused, setIsPaused] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(false);
 
   useEffect(() => {
     setActiveArcId(null);
   }, [regionKey, networkMode]);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setReducedMotion(mq.matches);
+    sync();
+    if (mq.addEventListener) {
+      mq.addEventListener("change", sync);
+      return () => mq.removeEventListener("change", sync);
+    }
+    mq.addListener(sync);
+    return () => mq.removeListener(sync);
+  }, []);
 
   const liveRouteByPair = useMemo(() => {
     const map = new Map<string, TrackedRoute>();
@@ -262,6 +277,19 @@ export function RouteArcNetwork({
     }
     return arcs[0] ?? null;
   }, [activeArcId, arcs]);
+
+  // Smoothly cycle through routes in ALL regions (Live and Ready to track)
+  useEffect(() => {
+    if (reducedMotion || isPaused || arcs.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setActiveArcId((prev) => {
+        const idx = prev ? arcs.findIndex((a) => a.id === prev) : 0;
+        const nextIdx = (idx + 1) % arcs.length;
+        return arcs[nextIdx]?.id ?? null;
+      });
+    }, 3800);
+    return () => window.clearInterval(timer);
+  }, [arcs, isPaused, reducedMotion]);
 
   const activeMetrics =
     activeArc?.liveRoute
@@ -412,7 +440,13 @@ export function RouteArcNetwork({
         </div>
 
         {/* Right: Smoked-Espresso SVG Arc Map */}
-        <div className="lg:col-span-7 glass-panel rounded-2xl p-3 sm:p-4 relative overflow-hidden">
+        <div
+          className="lg:col-span-7 glass-panel rounded-2xl p-3 sm:p-4 relative overflow-hidden"
+          onMouseEnter={() => setIsPaused(true)}
+          onMouseLeave={() => setIsPaused(false)}
+          onFocusCapture={() => setIsPaused(true)}
+          onBlurCapture={() => setIsPaused(false)}
+        >
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0"
@@ -469,23 +503,19 @@ export function RouteArcNetwork({
               />
             ))}
 
-            {/* Curved arcs: solid glowing for Live, sleek dashed for Ready to Track */}
+            {/* Curved arcs: unified animated flight sweep + beacon across ALL regions */}
             {arcs.map((arc) => {
               const isSelected = activeArc?.id === arc.id;
-              const strokeColor = !arc.isLive
-                ? isSelected
+              const strokeColor = isSelected
+                ? "#F3E1BF"
+                : arc.isWatched
                   ? "#E6C999"
-                  : "rgba(212,174,106,0.52)"
-                : isSelected
-                  ? "#F3E1BF"
-                  : arc.isWatched
-                    ? "#E6C999"
-                    : `url(#arcGold-${regionKey})`;
+                  : `url(#arcGold-${regionKey})`;
 
               const strokeW = isSelected
                 ? arc.isLive
                   ? 2.4
-                  : 1.9
+                  : 2.0
                 : arc.isWatched
                   ? 1.9
                   : 1.35;
@@ -493,7 +523,7 @@ export function RouteArcNetwork({
               const strokeOp = isSelected
                 ? 0.96
                 : !arc.isLive
-                  ? 0.65
+                  ? 0.62
                   : arc.isWatched
                     ? 0.88
                     : hasPersonalWatchlist && networkMode === "global"
@@ -521,6 +551,17 @@ export function RouteArcNetwork({
                     }
                   }}
                 >
+                  {/* Soft ambient glow beneath the active arc */}
+                  {isSelected && (
+                    <path
+                      d={arc.d}
+                      fill="none"
+                      stroke="#E6C999"
+                      strokeWidth="6"
+                      strokeOpacity="0.16"
+                      strokeLinecap="round"
+                    />
+                  )}
                   <path
                     id={`arc-path-${arc.id}`}
                     d={arc.d}
@@ -528,7 +569,9 @@ export function RouteArcNetwork({
                     stroke={strokeColor}
                     strokeWidth={strokeW}
                     strokeOpacity={strokeOp}
-                    strokeDasharray={arc.isLive ? undefined : "4 5"}
+                    strokeLinecap="round"
+                    strokeDasharray={arc.isLive ? undefined : "5 5"}
+                    className="transition-[stroke-opacity,stroke-width] duration-300"
                   />
                   {/* Invisible wider hit target */}
                   <path
@@ -537,18 +580,27 @@ export function RouteArcNetwork({
                     stroke="transparent"
                     strokeWidth="14"
                   />
-                  {arc.isLive && (
-                    <g>
+                  {/* Animated glowing flight beacon + directional marker for ALL arcs */}
+                  {!reducedMotion && (
+                    <g pointerEvents="none">
                       <circle
-                        r={isSelected ? 7.5 : arc.isWatched ? 6.5 : 5.5}
+                        r={isSelected ? 8.5 : arc.isWatched ? 6.5 : 5.5}
                         fill="#F3E1BF"
-                        fillOpacity={isSelected ? 0.26 : arc.isWatched ? 0.22 : 0.14}
+                        fillOpacity={isSelected ? 0.28 : arc.isWatched ? 0.22 : 0.16}
                       />
-                      <circle
-                        r={isSelected ? 3.2 : arc.isWatched ? 2.8 : 2.2}
-                        fill="#FFF2D6"
+                      <path
+                        d={
+                          isSelected
+                            ? "M -5.2 -3.2 L 5.6 0 L -5.2 3.2 L -2.6 0 Z"
+                            : "M -3.8 -2.3 L 4.1 0 L -3.8 2.3 L -1.9 0 Z"
+                        }
+                        fill={isSelected ? "#FFF6E3" : "#F3E1BF"}
                       />
-                      <animateMotion dur={arc.dur} repeatCount="indefinite">
+                      <animateMotion
+                        dur={arc.dur}
+                        repeatCount="indefinite"
+                        rotate="auto"
+                      >
                         <mpath href={`#arc-path-${arc.id}`} />
                       </animateMotion>
                     </g>
@@ -570,17 +622,19 @@ export function RouteArcNetwork({
 
               return (
                 <g key={hub.code} transform={`translate(${hub.x}, ${hub.y})`}>
+                  {!reducedMotion && (
+                    <circle
+                      r={isEndpointActive ? "8" : "5.5"}
+                      fill="none"
+                      stroke={isEndpointActive || isLiveHub ? "#E6C999" : "#D4AE6A"}
+                      strokeOpacity={isEndpointActive ? 0.72 : isLiveHub ? 0.5 : 0.38}
+                      strokeWidth={isEndpointActive ? "1.2" : "1"}
+                      className="anim-radar-ping"
+                    />
+                  )}
                   <circle
-                    r={isEndpointActive ? "7" : "5.5"}
-                    fill="none"
-                    stroke={isLiveHub ? "#E6C999" : "#D4AE6A"}
-                    strokeOpacity={isLiveHub ? 0.5 : 0.28}
-                    strokeWidth="1"
-                    className="anim-radar-ping"
-                  />
-                  <circle
-                    r="3.4"
-                    fill={isLiveHub ? "#F3E1BF" : "#15100C"}
+                    r={isEndpointActive ? "4" : "3.4"}
+                    fill={isLiveHub || isEndpointActive ? "#F3E1BF" : "#15100C"}
                     stroke={isLiveHub ? "none" : "#E6C999"}
                     strokeWidth={isLiveHub ? 0 : 1.5}
                   />

@@ -62,8 +62,8 @@ export async function GET(request: NextRequest) {
 
     const payload: Record<string, unknown> = {
       ok: true,
-      database: "neon",
-      brevoVerificationReady: isBrevoConfigured(),
+      database: "ok",
+      emailAlertsReady: isBrevoConfigured(),
       counts: {
         priceIntervals: Number(intervalsCountRows[0]?.count ?? 0),
         pollRuns: Number(pollsCountRows[0]?.count ?? 0),
@@ -119,7 +119,7 @@ export async function GET(request: NextRequest) {
         priceInr: Number(row.price_inr ?? 0),
         airlineCode: String(row.airline_code ?? "").trim().toUpperCase(),
         stops: Number(row.stops ?? 0),
-        sourceLayer: sanitizeSourceLabel(row.source_layer),
+        source: sanitizeSourceLabel(row.source_layer),
         validFrom: toIsoString(row.valid_from),
       }));
     }

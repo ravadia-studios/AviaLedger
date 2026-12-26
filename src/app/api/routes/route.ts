@@ -75,7 +75,6 @@ function enrichRoutesWithStats(
   routes: TrackedRoute[],
   intervals: PriceInterval[],
   lastCheckedByRouteId?: Map<string, string | null>,
-  alertSubCountByRouteId?: Map<string, number>,
   summaryMode = false
 ): TrackedRoute[] {
   const byRoute = new Map<string, PriceInterval[]>();
@@ -126,9 +125,7 @@ function enrichRoutesWithStats(
       historicalLowAt: low ? low.validFrom : null,
       historicalHighInr: high ? high.priceInr : null,
       historicalHighAt: high ? high.validFrom : null,
-      latestSourceLayer: best ? best.sourceLayer : null,
       lastCheckedAt: lastCheckedByRouteId?.get(route.routeId) ?? null,
-      alertSubscriberCount: alertSubCountByRouteId?.get(route.routeId) ?? 0,
       currentPriceInr,
       currentBestAirlineCode: best ? best.airlineCode : null,
       currentBestAirlineName: best ? best.airlineName : null,
@@ -182,7 +179,6 @@ export async function GET(request: NextRequest) {
             SEEDED_ROUTES,
             SEEDED_INTERVALS,
             undefined,
-            undefined,
             true
           ),
         },
@@ -206,7 +202,7 @@ export async function GET(request: NextRequest) {
 
     // Slim summary mode: skips poll_runs and slot5_history JSONB, returns <=24 sparkline points/route
     if (isSummary) {
-      const [routeRows, intervalRows, subCountRows] = await Promise.all([
+      const [routeRows, intervalRows] = await Promise.all([
         sql`
           SELECT
             route_id,
@@ -245,22 +241,7 @@ export async function GET(request: NextRequest) {
           FROM price_intervals
           ORDER BY valid_from ASC
         `,
-        sql`
-          SELECT route_id, COUNT(*)::int AS count
-          FROM route_alert_subscriptions
-          WHERE is_active = TRUE
-          GROUP BY route_id
-        `,
       ]);
-
-      const alertSubCountByRouteId = new Map<string, number>();
-      for (const row of subCountRows) {
-        const rec = row as Record<string, unknown>;
-        alertSubCountByRouteId.set(
-          String(rec.route_id ?? ""),
-          Number(rec.count ?? 0)
-        );
-      }
 
       const rawRoutes = routeRows.map((row) =>
         mapRouteRow(row as Record<string, unknown>)
@@ -281,13 +262,12 @@ export async function GET(request: NextRequest) {
         rawRoutes,
         intervals,
         lastCheckedByRouteId,
-        alertSubCountByRouteId,
         true
       );
 
       return NextResponse.json(
         {
-          source: "neon",
+          source: "live",
           view: "summary",
           routes,
         },
@@ -301,19 +281,11 @@ export async function GET(request: NextRequest) {
 
     // Single-route detail mode: fetches full interval history ONLY for the requested slug
     if (slugFilter) {
-      const [routeRows, subCountRows] = await Promise.all([
-        sql`
-          SELECT *
-          FROM tracked_routes
-          ORDER BY created_at DESC
-        `,
-        sql`
-          SELECT route_id, COUNT(*)::int AS count
-          FROM route_alert_subscriptions
-          WHERE is_active = TRUE
-          GROUP BY route_id
-        `,
-      ]);
+      const routeRows = await sql`
+        SELECT *
+        FROM tracked_routes
+        ORDER BY created_at DESC
+      `;
 
       const matchedRow = routeRows.find((row) => {
         const mapped = mapRouteRow(row as Record<string, unknown>);
@@ -322,7 +294,7 @@ export async function GET(request: NextRequest) {
 
       if (!matchedRow) {
         return NextResponse.json(
-          { source: "neon", routes: [], intervals: [] },
+          { source: "live", routes: [], intervals: [] },
           { headers: { "Cache-Control": "no-store" } }
         );
       }
@@ -332,14 +304,6 @@ export async function GET(request: NextRequest) {
       const lastCheckedByRouteId = new Map<string, string | null>([
         [matchedRoute.routeId, toIsoOrNull(rec.last_checked_at)],
       ]);
-      const alertSubCountByRouteId = new Map<string, number>();
-      for (const row of subCountRows) {
-        const r = row as Record<string, unknown>;
-        alertSubCountByRouteId.set(
-          String(r.route_id ?? ""),
-          Number(r.count ?? 0)
-        );
-      }
 
       const intervalRows = await sql`
         SELECT *
@@ -355,7 +319,6 @@ export async function GET(request: NextRequest) {
         [matchedRoute],
         intervals,
         lastCheckedByRouteId,
-        alertSubCountByRouteId,
         false
       ).map((r) => ({
         ...r,
@@ -365,7 +328,7 @@ export async function GET(request: NextRequest) {
 
       return NextResponse.json(
         {
-          source: "neon",
+          source: "live",
           routes,
           intervals,
         },
@@ -373,8 +336,8 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Default full mode (100% backward-compatible)
-    const [routeRows, intervalRows, pollRows, subCountRows] = await Promise.all([
+    // Default full mode
+    const [routeRows, intervalRows, pollRows] = await Promise.all([
       sql`
         SELECT *
         FROM tracked_routes
@@ -391,22 +354,7 @@ export async function GET(request: NextRequest) {
         ORDER BY polled_at DESC
         LIMIT 200
       `,
-      sql`
-        SELECT route_id, COUNT(*)::int AS count
-        FROM route_alert_subscriptions
-        WHERE is_active = TRUE
-        GROUP BY route_id
-      `,
     ]);
-
-    const alertSubCountByRouteId = new Map<string, number>();
-    for (const row of subCountRows) {
-      const rec = row as Record<string, unknown>;
-      alertSubCountByRouteId.set(
-        String(rec.route_id ?? ""),
-        Number(rec.count ?? 0)
-      );
-    }
 
     const rawRoutes = routeRows.map((row) =>
       mapRouteRow(row as Record<string, unknown>)
@@ -430,8 +378,7 @@ export async function GET(request: NextRequest) {
     const routes = enrichRoutesWithStats(
       rawRoutes,
       intervals,
-      lastCheckedByRouteId,
-      alertSubCountByRouteId
+      lastCheckedByRouteId
     );
     const pollRuns = pollRows.map((row) =>
       mapPollRunRow(row as Record<string, unknown>, routePairById)
@@ -439,7 +386,7 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(
       {
-        source: "neon",
+        source: "live",
         routes,
         intervals,
         pollRuns,
@@ -707,7 +654,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json(
       {
-        source: "neon",
+        source: "live",
         route: hydratedRoute,
         intervals: hydratedIntervals,
         pollRun: insertedPollRun,

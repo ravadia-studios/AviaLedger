@@ -26,7 +26,7 @@ import type {
   TrackedRoute,
 } from "@/lib/types";
 
-export type DataSourceMode = "neon" | "mock";
+export type DataSourceMode = "live" | "mock";
 
 const SUMMARY_TTL_MS = 60_000;
 
@@ -111,7 +111,7 @@ function buildSummaryMetrics(route: TrackedRoute): RouteDerivedMetrics {
           stops: route.currentBestStops ?? 0,
           durationMin: 0,
           priceInr: currentPriceInr,
-          sourceLayer: route.latestSourceLayer ?? "SLOT5_BACKFILL",
+          sourceLayer: "GOOGLE_FLIGHTS_WEB",
           isVerified: true,
           validFrom: route.lastCheckedAt ?? route.createdAt,
           validTo: null,
@@ -223,7 +223,7 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
             });
           });
         }
-        if (data.source === "neon" || data.source === "mock") {
+        if (data.source === "live" || data.source === "mock") {
           setDataSource(data.source);
         }
         lastSummaryFetchRef.current = Date.now();
@@ -260,7 +260,7 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
           if (Array.isArray(data.pollRuns)) {
             setPollRuns(data.pollRuns);
           }
-          if (data.source === "neon" || data.source === "mock") {
+          if (data.source === "live" || data.source === "mock") {
             setDataSource(data.source);
           }
           lastSummaryFetchRef.current = Date.now();
@@ -337,7 +337,7 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
             loadedDetailSlugsRef.current.add(normalized);
             setLoadedDetailSlugs(new Set(loadedDetailSlugsRef.current));
           }
-          if (data.source === "neon" || data.source === "mock") {
+          if (data.source === "live" || data.source === "mock") {
             setDataSource(data.source);
           }
         } catch {
@@ -397,7 +397,7 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
               });
             }
 
-            if (data.source === "neon" || data.source === "mock") {
+            if (data.source === "live" || data.source === "mock") {
               setDataSource(data.source);
             }
 
@@ -471,7 +471,7 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
         loadedDetailSlugs.has(route.slug.toLowerCase());
       if (
         !hasDetail &&
-        dataSource === "neon" &&
+        dataSource === "live" &&
         typeof route.currentPriceInr === "number"
       ) {
         map.set(route.routeId, buildSummaryMetrics(route));

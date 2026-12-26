@@ -23,7 +23,7 @@ interface HealthRecentPoll {
 interface HealthResponse {
   ok: boolean;
   database?: string;
-  brevoVerificationReady?: boolean;
+  emailAlertsReady?: boolean;
   counts?: {
     priceIntervals: number;
     pollRuns: number;
@@ -104,7 +104,7 @@ export default function SystemStatusPage() {
 
   const isWebsiteOk = health ? Boolean(health.ok && health.database) : true;
   const isChecksOk = totalRecent === 0 ? true : okRecent === totalRecent;
-  const isAlertsReady = health?.brevoVerificationReady ?? true;
+  const isAlertsReady = health?.emailAlertsReady ?? true;
   const isAllOperational = isWebsiteOk && isChecksOk;
 
   const coreServices: Array<{

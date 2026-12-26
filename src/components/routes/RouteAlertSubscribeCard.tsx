@@ -15,7 +15,6 @@ interface RouteAlertSubscribeCardProps {
   routeSlug?: string;
   origin: string;
   destination: string;
-  initialSubscriberCount: number;
   selectedTimeWindow?: { window: TimeWindow; seq: number } | null;
 }
 
@@ -30,7 +29,6 @@ export function RouteAlertSubscribeCard({
   routeSlug,
   origin,
   destination,
-  initialSubscriberCount,
   selectedTimeWindow,
 }: RouteAlertSubscribeCardProps) {
   const {
@@ -50,11 +48,6 @@ export function RouteAlertSubscribeCard({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<string | null>(null);
-  const [subCount, setSubCount] = useState<number>(initialSubscriberCount);
-
-  useEffect(() => {
-    setSubCount(initialSubscriberCount);
-  }, [initialSubscriberCount, routeId]);
 
   useEffect(() => {
     if (selectedTimeWindow?.window) {
@@ -154,10 +147,6 @@ export function RouteAlertSubscribeCard({
               </p>
             </div>
           </div>
-
-          <span className="rounded-full border border-[#E8D6B3]/[0.12] bg-[#221B15] px-2.5 py-0.5 text-[11px] tabular-nums text-[#E6C999] shrink-0">
-            {subCount} watching
-          </span>
         </div>
 
         <p className="text-xs leading-relaxed text-[#A89C8E]">

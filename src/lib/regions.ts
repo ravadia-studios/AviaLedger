@@ -79,7 +79,7 @@ export const REGION_PROFILES: Record<RegionKey, RegionAviationProfile> = {
     hubs: [
       { code: "SFO", x: 78, y: 158, labelPos: "top" },
       { code: "LAX", x: 118, y: 236, labelPos: "bottom" },
-      { code: "ORD", x: 282, y: 120, labelPos: "top" },
+      { code: "ORD", x: 268, y: 78, labelPos: "top" },
       { code: "JFK", x: 416, y: 138, labelPos: "top" },
       { code: "MIA", x: 376, y: 256, labelPos: "bottom" },
       { code: "LHR", x: 562, y: 98, labelPos: "top" },
@@ -106,8 +106,8 @@ export const REGION_PROFILES: Record<RegionKey, RegionAviationProfile> = {
       "Key Heathrow, regional UK, transatlantic, and Gulf routes ready for automatic tracking.",
     hubs: [
       { code: "JFK", x: 92, y: 162, labelPos: "bottom" },
-      { code: "EDI", x: 266, y: 82, labelPos: "top" },
-      { code: "MAN", x: 274, y: 138, labelPos: "left" },
+      { code: "EDI", x: 274, y: 78, labelPos: "top" },
+      { code: "MAN", x: 246, y: 136, labelPos: "left" },
       { code: "LHR", x: 312, y: 196, labelPos: "bottom" },
       { code: "CDG", x: 388, y: 242, labelPos: "bottom" },
       { code: "DXB", x: 548, y: 176, labelPos: "bottom" },
@@ -134,11 +134,11 @@ export const REGION_PROFILES: Record<RegionKey, RegionAviationProfile> = {
       "Core continental gateways and transatlantic routes. Start live tracking in one click.",
     hubs: [
       { code: "JFK", x: 92, y: 158, labelPos: "bottom" },
-      { code: "LHR", x: 246, y: 126, labelPos: "top" },
-      { code: "AMS", x: 356, y: 92, labelPos: "top" },
-      { code: "CDG", x: 326, y: 186, labelPos: "left" },
-      { code: "FRA", x: 462, y: 148, labelPos: "right" },
-      { code: "BCN", x: 386, y: 264, labelPos: "bottom" },
+      { code: "LHR", x: 238, y: 174, labelPos: "bottom" },
+      { code: "AMS", x: 356, y: 84, labelPos: "top" },
+      { code: "CDG", x: 326, y: 196, labelPos: "bottom" },
+      { code: "FRA", x: 468, y: 148, labelPos: "right" },
+      { code: "BCN", x: 394, y: 266, labelPos: "bottom" },
     ],
     corridors: [
       { origin: "FRA", destination: "JFK", stops: 0, tag: "Transatlantic" },
@@ -191,8 +191,8 @@ export const REGION_PROFILES: Record<RegionKey, RegionAviationProfile> = {
     hubs: [
       { code: "LHR", x: 82, y: 98, labelPos: "top" },
       { code: "DEL", x: 204, y: 126, labelPos: "top" },
-      { code: "BKK", x: 304, y: 148, labelPos: "top" },
-      { code: "SIN", x: 336, y: 228, labelPos: "bottom" },
+      { code: "BKK", x: 294, y: 192, labelPos: "left" },
+      { code: "SIN", x: 336, y: 236, labelPos: "bottom" },
       { code: "NRT", x: 492, y: 104, labelPos: "top" },
       { code: "SYD", x: 546, y: 256, labelPos: "bottom" },
     ],

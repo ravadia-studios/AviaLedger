@@ -4,7 +4,7 @@ import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { CONTACT_EMAIL, PUBLISHER_NAME, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const DESC =
-  "Privacy Policy and Data Notice for AviaLedger by Ravadia Studios: what data we collect, third-party services, cookies, retention, and DPDP/GDPR rights.";
+  "Privacy Policy and Data Notice for AviaLedger by Ravadia Studios: what data we collect, browser storage and session cookies, retention, and your privacy rights.";
 
 export const metadata: Metadata = {
   title: "Privacy Policy & Data Notice",
@@ -73,7 +73,7 @@ export default function PrivacyPolicyPage() {
           Privacy Policy
         </h1>
         <p className="text-xs text-[#74685C]">
-          Last updated: December 24, 2026 · Operated by {PUBLISHER_NAME}
+          Last updated: December 26, 2026 · Operated by {PUBLISHER_NAME}
         </p>
       </header>
 
@@ -98,9 +98,12 @@ export default function PrivacyPolicyPage() {
               <strong className="text-[#F6F1E9]">
                 Email alerts (opt-in only):
               </strong>{" "}
-              Your email address, selected route, optional target fare, and
-              drop-alert preference are collected only when you explicitly submit
-              a route alert form and confirm via double opt-in email.
+              Your email address, chosen flight route and departure date,
+              optional target fare, price-drop preference, and optional
+              preferred departure time window (Any time, Morning, Afternoon,
+              Evening, or Night) are collected only when you submit a route
+              alert form and confirm via double opt-in email. Every alert email
+              includes a one-click unsubscribe link.
             </li>
             <li>
               <strong className="text-[#F6F1E9]">
@@ -113,33 +116,44 @@ export default function PrivacyPolicyPage() {
             </li>
             <li>
               <strong className="text-[#F6F1E9]">
-                Local browser storage:
+                Strictly necessary browser storage and cookies:
               </strong>{" "}
-              Your personal watchlist, local fare targets, and region/currency
-              preference are stored solely on your device in{" "}
-              <code className="rounded bg-[#19130E] px-1.5 py-0.5 text-xs text-[#E6C999]">
-                localStorage
-              </code>{" "}
-              under{" "}
-              <code className="rounded bg-[#19130E] px-1.5 py-0.5 text-xs text-[#E6C999]">
-                avialedger_user_v1
-              </code>
-              .
+              We store minimal preferences directly on your device so the site
+              works smoothly:
+              <ul className="list-disc pl-5 mt-2 space-y-1.5">
+                <li>
+                  <code className="rounded bg-[#19130E] px-1.5 py-0.5 text-xs text-[#E6C999]">
+                    al_intro_seen
+                  </code>{" "}
+                  (browser-session cookie and session storage): shows the
+                  opening brand animation once per browser session and clears
+                  when you close your browser.
+                </li>
+                <li>
+                  <code className="rounded bg-[#19130E] px-1.5 py-0.5 text-xs text-[#E6C999]">
+                    al_guide_seen
+                  </code>{" "}
+                  (local storage): remembers that you have already seen or
+                  dismissed the first-visit walkthrough guide.
+                </li>
+                <li>
+                  Region, currency, and watchlist preferences (local storage):
+                  remembers your selected country, currency, time zone, saved
+                  watchlist, and local fare targets under{" "}
+                  <code className="rounded bg-[#19130E] px-1.5 py-0.5 text-xs text-[#E6C999]">
+                    avialedger_user_v1
+                  </code>
+                  .
+                </li>
+              </ul>
             </li>
             <li>
               <strong className="text-[#F6F1E9]">
                 Transient edge region headers:
               </strong>{" "}
-              Standard hosting headers such as{" "}
-              <code className="rounded bg-[#19130E] px-1.5 py-0.5 text-xs text-[#E6C999]">
-                x-vercel-ip-country
-              </code>{" "}
-              and{" "}
-              <code className="rounded bg-[#19130E] px-1.5 py-0.5 text-xs text-[#E6C999]">
-                x-vercel-ip-timezone
-              </code>{" "}
-              are read strictly in memory per request to show your local
-              routes, currency, and time. They are never logged or stored.
+              Standard hosting region and time-zone headers are read strictly in
+              memory per request to show your local routes, currency, and time.
+              They are never logged or stored.
             </li>
           </ul>
         </section>
@@ -178,33 +192,33 @@ export default function PrivacyPolicyPage() {
               </thead>
               <tbody className="divide-y divide-[#E8D6B3]/[0.07] text-[#A89C8E]">
                 <tr>
-                  <td className="py-2.5 px-4 font-medium text-[#F6F1E9]">Vercel</td>
-                  <td className="py-2.5 px-4">Web hosting &amp; edge region headers</td>
-                  <td className="py-2.5 px-4">Transient request headers</td>
+                  <td className="py-2.5 px-4 font-medium text-[#F6F1E9]">Cloud web hosting</td>
+                  <td className="py-2.5 px-4">Website hosting &amp; in-memory region detection</td>
+                  <td className="py-2.5 px-4">Transient request headers only</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 font-medium text-[#F6F1E9]">Neon</td>
-                  <td className="py-2.5 px-4">PostgreSQL storage (routes, alerts, rate hashes)</td>
-                  <td className="py-2.5 px-4">Verified alert email &amp; SHA-256 hashes</td>
+                  <td className="py-2.5 px-4 font-medium text-[#F6F1E9]">Managed cloud database</td>
+                  <td className="py-2.5 px-4">Stores routes, price history, alerts, and rate-limit hashes</td>
+                  <td className="py-2.5 px-4">Alert email &amp; SHA-256 hashes</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 font-medium text-[#F6F1E9]">Brevo</td>
-                  <td className="py-2.5 px-4">Transactional verification &amp; drop alert emails</td>
+                  <td className="py-2.5 px-4 font-medium text-[#F6F1E9]">Transactional email service</td>
+                  <td className="py-2.5 px-4">Sends confirmation &amp; price-drop alert emails</td>
                   <td className="py-2.5 px-4">Alert email address only</td>
                 </tr>
                 <tr>
                   <td className="py-2.5 px-4 font-medium text-[#F6F1E9]">Public flight fare listings</td>
-                  <td className="py-2.5 px-4">Periodic public airfare snapshots</td>
+                  <td className="py-2.5 px-4">Periodic public airfare &amp; daily schedule snapshots</td>
                   <td className="py-2.5 px-4">None (zero user data sent)</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 font-medium text-[#F6F1E9]">ExchangeRate-API (open.er-api.com)</td>
-                  <td className="py-2.5 px-4">Cached indicative FX conversion rates</td>
+                  <td className="py-2.5 px-4 font-medium text-[#F6F1E9]">Public exchange rate feed</td>
+                  <td className="py-2.5 px-4">Cached approximate currency conversion rates</td>
                   <td className="py-2.5 px-4">None (zero user data sent)</td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 font-medium text-[#F6F1E9]">ADSBDB</td>
-                  <td className="py-2.5 px-4">Public flight-number route lookup</td>
+                  <td className="py-2.5 px-4 font-medium text-[#F6F1E9]">Public flight route directory</td>
+                  <td className="py-2.5 px-4">Flight-number route lookup</td>
                   <td className="py-2.5 px-4">None (zero user data sent)</td>
                 </tr>
               </tbody>

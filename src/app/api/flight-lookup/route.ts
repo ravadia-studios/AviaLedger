@@ -239,7 +239,7 @@ export async function GET(request: NextRequest) {
     }
   } catch {
     return NextResponse.json(
-      { ok: false, error: "Upstream ADSBDB lookup failed or timed out" },
+      { ok: false, error: "Flight lookup service is temporarily unavailable." },
       { status: 502 }
     );
   }
@@ -248,7 +248,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        error: "Flight route not found in ADSBDB",
+        error: "Flight route not found. Check the flight number and try again.",
         query: normalized,
       },
       { status: 404 }
@@ -259,7 +259,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        error: "Upstream ADSBDB returned an unexpected status",
+        error: "Flight lookup service is temporarily unavailable.",
         query: normalized,
       },
       { status: 502 }
