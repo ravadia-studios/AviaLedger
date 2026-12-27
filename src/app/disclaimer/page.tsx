@@ -99,23 +99,25 @@ export default function DisclaimerPage() {
             sampled periodically from public flight listings. They are not live
             airline reservation feeds. Departure and arrival times are shown in
             each airport&apos;s local time zone, and email alerts are sent on a
-            best-effort basis. Final checkout prices and seat availability may
-            change before booking due to dynamic inventory, baggage rules, seat
-            selection fees, or payment surcharges.
+            best-effort basis. Final checkout prices and seat availability can
+            change before booking due to booking-site convenience fees, seat or
+            bag extras, payment surcharges, and price jumps when cheap seats
+            sell out.
           </p>
         </section>
 
         <section className="space-y-2.5">
           <h2 className="font-editorial text-2xl font-semibold text-[#F6F1E9]">
-            3. Approximate Multi-Currency Conversion
+            3. Per-Country Pricing &amp; Currency Conversion
           </h2>
           <p className="text-[#A89C8E]">
-            Underlying fare tracking and database storage operate strictly in
-            Indian Rupees (<strong className="text-[#F6F1E9]">INR</strong>).
-            When you view fares in <strong className="text-[#F6F1E9]">USD, GBP, EUR, AED, or SGD</strong>,
-            amounts are converted using cached approximate reference rates for
-            display convenience. Your bank, card issuer, or booking provider may
-            apply a different exchange rate or foreign transaction fee.
+            Each route is tracked in its own local country and currency
+            (such as <strong className="text-[#F6F1E9]">INR, USD, GBP, EUR, AED, or SGD</strong>).
+            When you browse a route in the same currency it is tracked in, we
+            show the native price with no conversion. Reference exchange rates
+            are only used when you view a route tracked in a different country,
+            and your bank, card issuer, or booking site may apply a different
+            rate or foreign transaction fee.
           </p>
         </section>
 

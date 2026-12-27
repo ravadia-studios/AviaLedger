@@ -124,7 +124,7 @@ export function RouteAlertSubscribeCard({
       if (routeSlug) {
         addWatched(routeSlug);
         if (parsedTarget !== null) {
-          setPersonalTarget(routeSlug, parsedTarget);
+          setPersonalTarget(routeSlug, parsedTarget, nativeCurrency);
         }
       }
 

@@ -116,7 +116,11 @@ export function AddRouteModal({
       });
       addWatched(created.slug);
       if (parsed.data.targetPriceLocal) {
-        setPersonalTarget(created.slug, parsed.data.targetPriceLocal);
+        setPersonalTarget(
+          created.slug,
+          parsed.data.targetPriceLocal,
+          parsed.data.currency
+        );
       }
       closeAddModal();
       router.push(`/route/${created.slug}`);

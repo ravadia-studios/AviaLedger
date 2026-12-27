@@ -570,11 +570,12 @@ def encode_tfs_protobuf(route: dict[str, Any]) -> str:
 
 def build_canonical_tfs_url(route: dict[str, Any]) -> str:
     """Build primary Google Flights URL using verified Field-16 tfs= protobuf."""
-    currency = str(route.get("currency") or "INR").strip().upper()
+    currency = normalize_route_currency(route.get("currency"))
+    gl_code = resolve_gl_code(route.get("pos_country"))
     tfs = encode_tfs_protobuf(route)
     return (
         f"https://www.google.com/travel/flights"
-        f"?tfs={tfs}&hl=en&gl=IN&curr={currency}"
+        f"?tfs={tfs}&hl=en&gl={gl_code}&curr={currency}"
     )
 
 
@@ -613,17 +614,23 @@ def build_natural_query_url(route: dict[str, Any]) -> str:
     if cabin_key in cabin_phrases:
         query_text = f"{query_text} {cabin_phrases[cabin_key]}"
 
-    currency = str(route.get("currency") or "INR").strip().upper()
+    currency = normalize_route_currency(route.get("currency"))
+    gl_code = resolve_gl_code(route.get("pos_country"))
     encoded_q = urllib.parse.quote(query_text, safe="")
     return (
         f"https://www.google.com/travel/flights"
-        f"?q={encoded_q}&hl=en&gl=IN&curr={currency}"
+        f"?q={encoded_q}&hl=en&gl={gl_code}&curr={currency}"
     )
 
 
-def resolve_google_flights_url(query: Any, currency: str = "INR") -> str | None:
+def resolve_google_flights_url(
+    query: Any,
+    currency: str = "INR",
+    pos_country: str = "IN",
+) -> str | None:
     """Build fallback Google Flights search URL with unpadded tfs= (no tfu=)."""
-    curr = (currency or "INR").strip().upper()
+    curr = normalize_route_currency(currency)
+    gl_code = resolve_gl_code(pos_country)
 
     as_b64 = getattr(query, "as_b64", None)
     if callable(as_b64):
@@ -635,7 +642,7 @@ def resolve_google_flights_url(query: Any, currency: str = "INR") -> str | None:
                 tfs = urllib.parse.quote(b64_str, safe="")
                 return (
                     f"https://www.google.com/travel/flights/search"
-                    f"?tfs={tfs}&hl=en&gl=IN&curr={curr}"
+                    f"?tfs={tfs}&hl=en&gl={gl_code}&curr={curr}"
                 )
         except Exception:
             pass
@@ -658,17 +665,88 @@ def resolve_google_flights_url(query: Any, currency: str = "INR") -> str | None:
     return None
 
 
-def parse_accessible_price_inr(text: str) -> int:
-    """Extract INR price from aria-label or card text ('Indian rupees', 'INR', '₹')."""
-    if not text:
-        return 0
-
-    patterns = (
+CURRENCY_ARIA_PATTERNS: dict[str, tuple[str, ...]] = {
+    "INR": (
         r"(?:from\s+)?([\d,]+(?:\.\d+)?)\s*indian\s+rupees?",
         r"₹\s*([\d,]+(?:\.\d+)?)",
         r"\binr\s*([\d,]+(?:\.\d+)?)",
         r"([\d,]+(?:\.\d+)?)\s*inr\b",
-    )
+    ),
+    "USD": (
+        r"(?:from\s+)?([\d,]+(?:\.\d+)?)\s*(?:us|u\.s\.)?\s*dollars?",
+        r"(?<![A-Za-z])\$\s*([\d,]+(?:\.\d+)?)",
+        r"\busd\s*([\d,]+(?:\.\d+)?)",
+        r"([\d,]+(?:\.\d+)?)\s*usd\b",
+    ),
+    "GBP": (
+        r"(?:from\s+)?([\d,]+(?:\.\d+)?)\s*(?:british\s+)?pounds?(?:\s+sterling)?",
+        r"£\s*([\d,]+(?:\.\d+)?)",
+        r"\bgbp\s*([\d,]+(?:\.\d+)?)",
+        r"([\d,]+(?:\.\d+)?)\s*gbp\b",
+    ),
+    "EUR": (
+        r"(?:from\s+)?([\d,]+(?:\.\d+)?)\s*euros?",
+        r"€\s*([\d,]+(?:\.\d+)?)",
+        r"\beur\s*([\d,]+(?:\.\d+)?)",
+        r"([\d,]+(?:\.\d+)?)\s*eur\b",
+    ),
+    "AED": (
+        r"(?:from\s+)?([\d,]+(?:\.\d+)?)\s*(?:uae\s+|emirati\s+)?dirhams?",
+        r"\baed\s*([\d,]+(?:\.\d+)?)",
+        r"([\d,]+(?:\.\d+)?)\s*aed\b",
+    ),
+    "SGD": (
+        r"(?:from\s+)?([\d,]+(?:\.\d+)?)\s*singapore\s+dollars?",
+        r"S\$\s*([\d,]+(?:\.\d+)?)",
+        r"\bsgd\s*([\d,]+(?:\.\d+)?)",
+        r"([\d,]+(?:\.\d+)?)\s*sgd\b",
+    ),
+    "AUD": (
+        r"(?:from\s+)?([\d,]+(?:\.\d+)?)\s*australian\s+dollars?",
+        r"A\$\s*([\d,]+(?:\.\d+)?)",
+        r"\baud\s*([\d,]+(?:\.\d+)?)",
+        r"([\d,]+(?:\.\d+)?)\s*aud\b",
+    ),
+    "CAD": (
+        r"(?:from\s+)?([\d,]+(?:\.\d+)?)\s*canadian\s+dollars?",
+        r"C\$\s*([\d,]+(?:\.\d+)?)",
+        r"\bcad\s*([\d,]+(?:\.\d+)?)",
+        r"([\d,]+(?:\.\d+)?)\s*cad\b",
+    ),
+    "JPY": (
+        r"(?:from\s+)?([\d,]+(?:\.\d+)?)\s*(?:japanese\s+)?yen",
+        r"¥\s*([\d,]+(?:\.\d+)?)",
+        r"\bjpy\s*([\d,]+(?:\.\d+)?)",
+        r"([\d,]+(?:\.\d+)?)\s*jpy\b",
+    ),
+}
+
+
+def parse_accessible_price_local(text: str, currency: str = "INR") -> int:
+    """Extract price strictly matching the route's currency; returns 0 on mismatch."""
+    if not text:
+        return 0
+    curr = normalize_route_currency(currency)
+    # Guard: never mis-parse INR cards when a non-INR route was requested
+    if curr != "INR" and re.search(
+        r"₹|\bindian\s+rupees?\b|\binr\b", text, flags=re.IGNORECASE
+    ):
+        return 0
+    # Guard: avoid parsing bare "$" as USD when text explicitly says S$/A$/C$
+    if curr == "USD" and re.search(
+        r"\bsingapore\s+dollars?\b|\baustralian\s+dollars?\b|\bcanadian\s+dollars?\b|\b[SAC]\$\s*\d",
+        text,
+        flags=re.IGNORECASE,
+    ):
+        return 0
+
+    patterns = CURRENCY_ARIA_PATTERNS.get(curr)
+    if not patterns:
+        escaped = re.escape(curr)
+        patterns = (
+            rf"\b{escaped}\s*([\d,]+(?:\.\d+)?)",
+            rf"([\d,]+(?:\.\d+)?)\s*{escaped}\b",
+        )
     for pat in patterns:
         match = re.search(pat, text, flags=re.IGNORECASE)
         if match:
@@ -676,6 +754,11 @@ def parse_accessible_price_inr(text: str) -> int:
             if price > 0:
                 return price
     return 0
+
+
+def parse_accessible_price_inr(text: str) -> int:
+    """Extract INR price from aria-label or card text ('Indian rupees', 'INR', '₹')."""
+    return parse_accessible_price_local(text, "INR")
 
 
 def parse_accessible_stops(text: str) -> int:
@@ -714,15 +797,20 @@ def parse_accessible_airline(text: str) -> str:
 def parse_card_aria_and_text(
     aria_label: str,
     inner_text: str,
+    currency: str = "INR",
 ) -> ParsedItinerary | None:
-    """Parse one rendered Google Flights result card from aria-label and innerText."""
+    """Parse one rendered Google Flights result card strictly in route currency."""
     combined = f"{aria_label}\n{inner_text}".strip()
     if not combined:
         return None
 
-    price_inr = parse_accessible_price_inr(aria_label) or parse_accessible_price_inr(inner_text)
-    if price_inr <= 0:
+    curr = normalize_route_currency(currency)
+    price_local = parse_accessible_price_local(aria_label, curr) or parse_accessible_price_local(
+        inner_text, curr
+    )
+    if price_local <= 0:
         return None
+    price_inr = convert_local_to_inr(price_local, curr)
 
     # Prefer accessible aria-label, fall back to inner_text
     source_text = aria_label if aria_label.strip() else inner_text
@@ -761,6 +849,8 @@ def parse_card_aria_and_text(
         stops=stops,
         duration_min=max(0, duration_min),
         price_inr=price_inr,
+        price_local=price_local,
+        currency=curr,
     )
 
 
@@ -793,13 +883,15 @@ def is_blank_homepage_title(title: str) -> bool:
 def _extract_from_rendered_page(
     page: Page,
     stops_bucket: str | None,
+    currency: str = "INR",
 ) -> list[ParsedItinerary]:
     """Run Layer 1 (aria-label + card innerText) and Layer 2 (ds:1 HTML) parsers."""
+    route_currency = normalize_route_currency(currency)
     raw_cards: list[dict[str, str]] = page.evaluate(
         """() => {
             const seen = new Set();
             const out = [];
-            const priceRe = /₹\\s?[\\d,]+|INR\\s?[\\d,]+|indian\\s+rupees?/i;
+            const priceRe = /₹\\s?[\\d,]+|INR\\s?[\\d,]+|indian\\s+rupees?|\\$\\s?[\\d,]+|USD\\s?[\\d,]+|dollars?|£\\s?[\\d,]+|GBP\\s?[\\d,]+|pounds?|€\\s?[\\d,]+|EUR\\s?[\\d,]+|euros?|AED\\s?[\\d,]+|dirhams?|S\\$\\s?[\\d,]+|SGD\\s?[\\d,]+|A\\$\\s?[\\d,]+|AUD\\s?[\\d,]+|C\\$\\s?[\\d,]+|CAD\\s?[\\d,]+|¥\\s?[\\d,]+|JPY\\s?[\\d,]+|yen/i;
             const push = (el, ariaOverride) => {
                 if (!el || seen.has(el)) return;
                 seen.add(el);
@@ -809,7 +901,7 @@ def _extract_from_rendered_page(
             };
 
             document.querySelectorAll("li.pIav2d, [role='listitem'], li").forEach((el) => {
-                const nested = el.querySelector("[aria-label*='rupees' i], [aria-label*='INR' i], [aria-label*='₹']");
+                const nested = el.querySelector("[aria-label*='rupees' i], [aria-label*='INR' i], [aria-label*='₹'], [aria-label*='dollars' i], [aria-label*='USD' i], [aria-label*='$'], [aria-label*='pounds' i], [aria-label*='GBP' i], [aria-label*='£'], [aria-label*='euros' i], [aria-label*='EUR' i], [aria-label*='€'], [aria-label*='dirhams' i], [aria-label*='AED' i], [aria-label*='SGD' i], [aria-label*='yen' i], [aria-label*='¥']");
                 const aria = (nested && nested.getAttribute("aria-label")) || el.getAttribute("aria-label") || "";
                 const text = el.innerText || "";
                 if (priceRe.test(aria) || priceRe.test(text)) {
@@ -822,7 +914,7 @@ def _extract_from_rendered_page(
                 const lower = aria.toLowerCase();
                 if (
                     lower.includes("flight") &&
-                    (lower.includes("rupees") || lower.includes("inr") || aria.includes("₹") || lower.includes("dollars"))
+                    priceRe.test(aria)
                 ) {
                     push(el);
                 }
@@ -838,6 +930,7 @@ def _extract_from_rendered_page(
         item = parse_card_aria_and_text(
             card.get("aria") or "",
             card.get("text") or "",
+            currency=route_currency,
         )
         if item is None:
             continue
@@ -849,10 +942,15 @@ def _extract_from_rendered_page(
 
     itineraries = filter_itineraries_by_stops(parsed, stops_bucket)
 
-    # Layer 2 (Fallback): Rendered HTML ds:1 payload
+    # Layer 2 (Fallback): Rendered HTML ds:1 payload (only if currency matches safely)
     if not itineraries:
         html = page.content()
-        itineraries = parse_ds1_payload(html, stops_bucket=stops_bucket)
+        if route_currency == "INR" or not re.search(
+            r"₹|\bindian\s+rupees?\b", html, flags=re.IGNORECASE
+        ):
+            itineraries = parse_ds1_payload(
+                html, stops_bucket=stops_bucket, currency=route_currency
+            )
 
     return itineraries
 
@@ -866,7 +964,7 @@ def wait_for_flight_results(page: Page, timeout_ms: int = 22000) -> None:
                 if (bodyText.includes("Loading results")) {
                     return false;
                 }
-                const cardFareRe = /(?:₹|INR)\\s*\\d|\\d[\\d,]*\\s+Indian rupees/i;
+                const cardFareRe = /(?:₹|INR|\\$|USD|£|GBP|€|EUR|AED|S\\$|SGD|A\\$|AUD|C\\$|CAD|¥|JPY)\\s*\\d|\\d[\\d,]*\\s+(?:Indian rupees|dollars?|pounds?|euros?|dirhams?|yen)/i;
                 const cards = document.querySelectorAll("li.pIav2d");
                 for (const card of cards) {
                     const text = (card.innerText || "") + " " + (card.getAttribute("aria-label") || "");
@@ -875,7 +973,7 @@ def wait_for_flight_results(page: Page, timeout_ms: int = 22000) -> None:
                     }
                 }
                 const itinCueRe = /(?:Nonstop|\\d+\\s+stop|Leaves\\s)/i;
-                const fareCueRe = /(?:Indian rupees|INR|₹)/i;
+                const fareCueRe = /(?:Indian rupees|INR|₹|dollars?|USD|\\$|pounds?|GBP|£|euros?|EUR|€|dirhams?|AED|SGD|yen|¥)/i;
                 const labeledEls = document.querySelectorAll("[aria-label]");
                 for (const el of labeledEls) {
                     const aria = el.getAttribute("aria-label") || "";
@@ -906,6 +1004,7 @@ def fetch_via_playwright(
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
     stops_bucket = route.get("stops_bucket")
+    route_currency = normalize_route_currency(route.get("currency"))
 
     tfs_url = build_canonical_tfs_url(route)
     natural_url = build_natural_query_url(route)
@@ -927,7 +1026,7 @@ def fetch_via_playwright(
         handle_consent_if_present(page)
         wait_for_flight_results(page, timeout_ms=22000)
 
-        itineraries = _extract_from_rendered_page(page, stops_bucket)
+        itineraries = _extract_from_rendered_page(page, stops_bucket, route_currency)
         tfs_ms = int(round((time.perf_counter() - tfs_started) * 1000))
         try:
             tfs_title = (page.title() or "").replace("\n", " ").strip()[:120]
@@ -941,7 +1040,7 @@ def fetch_via_playwright(
             handle_consent_if_present(page)
             wait_for_flight_results(page, timeout_ms=22000)
 
-            itineraries = _extract_from_rendered_page(page, stops_bucket)
+            itineraries = _extract_from_rendered_page(page, stops_bucket, route_currency)
 
         final_url = page.url or natural_url
         try:
@@ -1028,8 +1127,10 @@ def _extract_ds1_raw(html: str) -> str:
 def parse_ds1_payload(
     html: str,
     stops_bucket: str | None = None,
+    currency: str = "INR",
 ) -> list[ParsedItinerary]:
     """Defensively parse `AF_initDataCallback` `ds:1` JSON from Google Flights HTML."""
+    route_currency = normalize_route_currency(currency)
     raw_json = _extract_ds1_raw(html)
     if not raw_json:
         return []
@@ -1060,7 +1161,7 @@ def parse_ds1_payload(
             continue
 
         # Price is typically at entry[1][0][1]
-        price_inr = 0
+        price_local = 0
         price_block = entry[1]
         if (
             isinstance(price_block, list)
@@ -1068,10 +1169,11 @@ def parse_ds1_payload(
             and isinstance(price_block[0], list)
             and len(price_block[0]) > 1
         ):
-            price_inr = parse_price_inr(price_block[0][1])
+            price_local = parse_price_inr(price_block[0][1])
 
-        if price_inr <= 0:
+        if price_local <= 0:
             continue
+        price_inr = convert_local_to_inr(price_local, route_currency)
 
         details = entry[0] if isinstance(entry[0], list) else []
         legs_raw = details[2] if len(details) > 2 and isinstance(details[2], list) else []
@@ -1115,6 +1217,8 @@ def parse_ds1_payload(
                 stops=stops,
                 duration_min=max(0, duration_min),
                 price_inr=price_inr,
+                price_local=price_local,
+                currency=route_currency,
             )
         )
 
@@ -1275,6 +1379,8 @@ def fetch_via_curl_cffi(
     route: dict[str, Any],
 ) -> tuple[list[ParsedItinerary], str, int, str, str, str]:
     """Fetch clean Google Flights tfs= HTML via curl_cffi with fresh-session retry."""
+    route_currency = normalize_route_currency(route.get("currency"))
+    gl_code = resolve_gl_code(route.get("pos_country"))
     tfs_url = build_canonical_tfs_url(route)
     stops_bucket = route.get("stops_bucket")
     try:
@@ -1282,8 +1388,18 @@ def fetch_via_curl_cffi(
     except Exception as exc:
         return ([], f"import_error:{type(exc).__name__}", 0, "unavailable", tfs_url, "")
 
+    accept_lang = {
+        "in": "en-IN,en;q=0.9",
+        "us": "en-US,en;q=0.9",
+        "uk": "en-GB,en;q=0.9",
+        "sg": "en-SG,en;q=0.9",
+        "ae": "en-AE,en;q=0.9",
+        "au": "en-AU,en;q=0.9",
+        "ca": "en-CA,en;q=0.9",
+    }.get(gl_code, "en-US,en;q=0.9")
+
     headers = {
-        "Accept-Language": "en-IN,en;q=0.9",
+        "Accept-Language": accept_lang,
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Referer": "https://www.google.com/",
     }
@@ -1326,7 +1442,16 @@ def fetch_via_curl_cffi(
                     last_status = f"{resp.status_code}:blocked"
                 continue
 
-            itineraries = parse_ds1_payload(html, stops_bucket=stops_bucket)
+            # Guard: for non-INR routes, fall through cleanly if SSR HTML shows INR fares
+            if route_currency != "INR" and re.search(
+                r"₹|\bindian\s+rupees?\b", html, flags=re.IGNORECASE
+            ):
+                last_status = f"{resp.status_code}:currency_mismatch"
+                continue
+
+            itineraries = parse_ds1_payload(
+                html, stops_bucket=stops_bucket, currency=route_currency
+            )
             if itineraries:
                 return (itineraries, last_status, last_ds1_len, last_ds1_head, last_url, last_title)
         except Exception as exc:
@@ -1701,6 +1826,21 @@ def fetch_via_playwright_ui(
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
     stops_bucket = route.get("stops_bucket")
+    route_currency = normalize_route_currency(route.get("currency"))
+    gl_code = resolve_gl_code(route.get("pos_country"))
+    locale_map = {
+        "in": ("en-IN", "Asia/Kolkata", "en-IN,en;q=0.9"),
+        "us": ("en-US", "America/New_York", "en-US,en;q=0.9"),
+        "uk": ("en-GB", "Europe/London", "en-GB,en;q=0.9"),
+        "de": ("en-GB", "Europe/Berlin", "en-GB,en;q=0.9"),
+        "ae": ("en-AE", "Asia/Dubai", "en-AE,en;q=0.9"),
+        "sg": ("en-SG", "Asia/Singapore", "en-SG,en;q=0.9"),
+        "au": ("en-AU", "Australia/Sydney", "en-AU,en;q=0.9"),
+        "ca": ("en-CA", "America/Toronto", "en-CA,en;q=0.9"),
+    }
+    ctx_locale, ctx_tz, ctx_accept_lang = locale_map.get(
+        gl_code, ("en-US", "UTC", "en-US,en;q=0.9")
+    )
 
     tfs_url = build_canonical_tfs_url(route)
     context: BrowserContext | None = None
@@ -1754,11 +1894,11 @@ def fetch_via_playwright_ui(
 
     try:
         context = browser.new_context(
-            locale="en-IN",
-            timezone_id="Asia/Kolkata",
+            locale=ctx_locale,
+            timezone_id=ctx_tz,
             viewport={"width": 1366, "height": 900},
             user_agent=CHROME_USER_AGENT,
-            extra_http_headers={"Accept-Language": "en-IN,en;q=0.9"},
+            extra_http_headers={"Accept-Language": ctx_accept_lang},
         )
         context.add_init_script(
             "Object.defineProperty(navigator, 'webdriver', {get: () => undefined})"
@@ -1795,8 +1935,17 @@ def fetch_via_playwright_ui(
             title = ""
 
         itineraries: list[ParsedItinerary] = []
-        if ssr_html and _page_matches_route(title, ssr_html, origin, destination):
-            ssr_parsed = parse_ds1_payload(ssr_html, stops_bucket=stops_bucket)
+        ssr_currency_ok = route_currency == "INR" or not re.search(
+            r"₹|\bindian\s+rupees?\b", ssr_html, flags=re.IGNORECASE
+        )
+        if (
+            ssr_html
+            and ssr_currency_ok
+            and _page_matches_route(title, ssr_html, origin, destination)
+        ):
+            ssr_parsed = parse_ds1_payload(
+                ssr_html, stops_bucket=stops_bucket, currency=route_currency
+            )
             itineraries = filter_itineraries_by_stops(_dedupe_itineraries(ssr_parsed), stops_bucket)
             if itineraries:
                 final_url = page.url or tfs_url
@@ -1827,7 +1976,9 @@ def fetch_via_playwright_ui(
         final_url, title, body_text = _read_page_state()
         route_matched = _page_matches_route(title, body_text, origin, destination)
         if route_matched:
-            itineraries = _extract_from_rendered_page(page, stops_bucket)
+            itineraries = _extract_from_rendered_page(
+                page, stops_bucket, currency=route_currency
+            )
 
         # Skip reload retry when SerpApi Layer 3 fallback is configured
         has_serpapi = bool(os.environ.get("SERPAPI_API_KEY", "").strip())
@@ -1840,7 +1991,9 @@ def fetch_via_playwright_ui(
             final_url, title, body_text = _read_page_state()
             route_matched = _page_matches_route(title, body_text, origin, destination)
             if route_matched:
-                itineraries = _extract_from_rendered_page(page, stops_bucket)
+                itineraries = _extract_from_rendered_page(
+                    page, stops_bucket, currency=route_currency
+                )
 
         if not itineraries and not route_matched:
             compact_body = re.sub(r"\s+", " ", body_text).strip()[:200]

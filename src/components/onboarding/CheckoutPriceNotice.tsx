@@ -26,12 +26,8 @@ function isAllowedRoute(pathname: string | null): boolean {
   return (
     pathname === "/" ||
     pathname.startsWith("/route/") ||
-    pathname === "/drops" ||
-    pathname.startsWith("/drops/") ||
     pathname === "/events" ||
-    pathname.startsWith("/events/") ||
-    pathname === "/lookup" ||
-    pathname.startsWith("/lookup/")
+    pathname.startsWith("/events/")
   );
 }
 

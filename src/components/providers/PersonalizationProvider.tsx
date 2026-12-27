@@ -31,6 +31,7 @@ import {
   convertCurrency,
   formatNativePrice,
   getRegionKey,
+  getTargetBoundsForCurrency,
   REGION_PROFILES,
   type RegionAviationProfile,
   type RegionKey,
@@ -74,7 +75,11 @@ interface PersonalizationContextValue {
   isWatched: (slug: string) => boolean;
   toggleWatch: (slug: string) => void;
   addWatched: (slug: string) => void;
-  setPersonalTarget: (slug: string, targetInr: number | null) => void;
+  setPersonalTarget: (
+    slug: string,
+    targetAmount: number | null,
+    routeCurrency?: string | null
+  ) => void;
   getPersonalTarget: (slug: string) => number | null;
   viewScope: ViewScope;
   setViewScope: (scope: ViewScope) => void;
@@ -159,7 +164,7 @@ function readPersistedState(): PersistedPersonalizationState {
       for (const [k, v] of Object.entries(parsed.personalTargets)) {
         const cleanKey = normalizeSlug(k);
         const n = Number(v);
-        if (cleanKey && Number.isFinite(n) && n >= 500 && n <= 500000) {
+        if (cleanKey && Number.isFinite(n) && n >= 1 && n <= 3000000) {
           personalTargets[cleanKey] = Math.round(n);
         }
       }
@@ -465,19 +470,25 @@ export function PersonalizationProvider({
   }, []);
 
   const setPersonalTarget = useCallback(
-    (slug: string, targetInr: number | null) => {
+    (
+      slug: string,
+      targetAmount: number | null,
+      routeCurrency?: string | null
+    ) => {
       const clean = normalizeSlug(slug);
       if (!clean) return;
+      const bounds = getTargetBoundsForCurrency(routeCurrency ?? "INR");
       setPersonalTargets((prev) => {
         const next = { ...prev };
         if (
-          targetInr === null ||
-          !Number.isFinite(targetInr) ||
-          targetInr < 500
+          targetAmount === null ||
+          !Number.isFinite(targetAmount) ||
+          targetAmount < bounds.min ||
+          targetAmount > bounds.max
         ) {
           delete next[clean];
         } else {
-          next[clean] = Math.round(targetInr);
+          next[clean] = Math.round(targetAmount);
         }
         return next;
       });
