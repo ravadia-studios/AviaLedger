@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Analytics } from "@vercel/analytics/next";
 import { Playfair_Display, Plus_Jakarta_Sans } from "next/font/google";
 import "@/app/globals.css";
 import { AppShell } from "@/components/layout/AppShell";
@@ -165,6 +166,7 @@ export default function RootLayout({
         />
         <IntroSplash />
         <AppShell>{children}</AppShell>
+        <Analytics />
       </body>
     </html>
   );

@@ -168,7 +168,7 @@ export default function PrivacyPolicyPage() {
 
         <section className="space-y-2.5">
           <h2 className="font-editorial text-2xl font-semibold text-[#F6F1E9]">
-            3. Cookies &amp; Advertising Trackers
+            3. Cookies, Analytics &amp; Advertising Trackers
           </h2>
           <p className="text-[#A89C8E]">
             {SITE_NAME} uses{" "}
@@ -178,6 +178,12 @@ export default function PrivacyPolicyPage() {
             </strong>
             . We do not sell, rent, or trade your email address or browsing
             data.
+          </p>
+          <p className="text-[#A89C8E]">
+            To understand overall site usage, we collect basic, cookie-free
+            aggregate visit counts: page views, general country, device or
+            browser type, and the referring website. This does not use cookies
+            or identify individual visitors.
           </p>
         </section>
 
@@ -201,8 +207,8 @@ export default function PrivacyPolicyPage() {
               <tbody className="divide-y divide-[#E8D6B3]/[0.07] text-[#A89C8E]">
                 <tr>
                   <td className="py-2.5 px-4 font-medium text-[#F6F1E9]">Cloud web hosting</td>
-                  <td className="py-2.5 px-4">Website hosting &amp; in-memory region detection</td>
-                  <td className="py-2.5 px-4">Transient request headers only</td>
+                  <td className="py-2.5 px-4">Website hosting, in-memory region detection, and cookie-free aggregate traffic analytics</td>
+                  <td className="py-2.5 px-4">Transient request headers &amp; anonymous visit stats only</td>
                 </tr>
                 <tr>
                   <td className="py-2.5 px-4 font-medium text-[#F6F1E9]">Managed cloud database</td>
