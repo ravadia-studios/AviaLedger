@@ -836,7 +836,9 @@ def parse_card_aria_and_text(
     if airline_code == "UNK":
         airline_code = parse_accessible_airline(inner_text)
 
-    flight_match = re.search(r"\b([A-Z0-9]{2}[-\s]?\d{2,4})\b", combined)
+    flight_match = re.search(
+        r"\b((?=[A-Z0-9]*[A-Z])[A-Z0-9]{2}[-\s]?\d{2,4})\b", combined
+    )
     flight_numbers = (
         flight_match.group(1).replace(" ", "-").upper()[:48]
         if flight_match
@@ -880,24 +882,438 @@ def is_blank_homepage_title(title: str) -> bool:
     return "find cheap flights worldwide" in (title or "").lower()
 
 
+def parse_clock_time_hhmm(raw: Any) -> str:
+    """Parse local wall-clock time into 'HH:MM' from [H, M], 24h, or 12h AM/PM formats."""
+    if raw is None or isinstance(raw, bool):
+        return ""
+    if isinstance(raw, (list, tuple)) and len(raw) >= 1:
+        try:
+            hour = int(raw[0])
+            minute = int(raw[1]) if len(raw) >= 2 and raw[1] is not None else 0
+        except (TypeError, ValueError):
+            return ""
+        if 0 <= hour <= 23 and 0 <= minute <= 59:
+            return f"{hour:02d}:{minute:02d}"
+        return ""
+
+    text = str(raw).replace("\u202f", " ").replace("\xa0", " ").strip()
+    if not text:
+        return ""
+
+    # 12-hour format with AM/PM (e.g. "6:15 AM", "12:05 AM", "12:45 PM")
+    m_ampm = re.search(r"\b(\d{1,2}):(\d{2})\s*([AaPp])\.?[Mm]\.?\b", text)
+    if m_ampm:
+        hour = int(m_ampm.group(1))
+        minute = int(m_ampm.group(2))
+        mer = m_ampm.group(3).upper()
+        if 1 <= hour <= 12 and 0 <= minute <= 59:
+            if mer == "A":
+                hour = 0 if hour == 12 else hour
+            else:
+                hour = 12 if hour == 12 else hour + 12
+            return f"{hour:02d}:{minute:02d}"
+        return ""
+
+    # ISO datetime or 24-hour format (e.g. "2027-02-28 06:15", "08:30", "23:40")
+    m_24 = re.search(r"(?:^|[ T])(\d{1,2}):(\d{2})\b", text)
+    if m_24:
+        hour = int(m_24.group(1))
+        minute = int(m_24.group(2))
+        if 0 <= hour <= 23 and 0 <= minute <= 59:
+            return f"{hour:02d}:{minute:02d}"
+    return ""
+
+
+def _hhmm_to_minutes(hhmm: str) -> int | None:
+    m = re.match(r"^(\d{2}):(\d{2})$", str(hhmm or "").strip())
+    if not m:
+        return None
+    return int(m.group(1)) * 60 + int(m.group(2))
+
+
+def _parse_date_tuple(raw: Any) -> date | None:
+    if isinstance(raw, (list, tuple)) and len(raw) >= 3:
+        try:
+            y = int(raw[0])
+            mo = int(raw[1])
+            d = int(raw[2])
+            if 1990 <= y <= 2100:
+                return date(y, mo, d)
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def _compute_arrival_day_offset(
+    dep_date: date | None,
+    arr_date: date | None,
+    dep_time: str,
+    arr_time: str,
+    explicit_offset: int | None = None,
+) -> int:
+    if explicit_offset is not None and explicit_offset > 0:
+        return max(0, min(3, int(explicit_offset)))
+    if dep_date is not None and arr_date is not None:
+        return max(0, min(3, (arr_date - dep_date).days))
+    dep_min = _hhmm_to_minutes(dep_time)
+    arr_min = _hhmm_to_minutes(arr_time)
+    if dep_min is not None and arr_min is not None and arr_min < dep_min:
+        return 1
+    return 0
+
+
+def finalize_daily_flights(
+    raw_flights: list[dict[str, Any]],
+    stops_bucket: str | None = None,
+    limit: int = 40,
+) -> list[dict[str, Any]]:
+    """Filter, classify local timeSlot, deduplicate by flightKey, sort, and cap daily flights."""
+    bucket = (stops_bucket or "ANY").strip().upper()
+    by_key: dict[str, dict[str, Any]] = {}
+
+    for item in raw_flights:
+        if not isinstance(item, dict):
+            continue
+        price_local = parse_price_inr(item.get("priceLocal"))
+        if price_local <= 0:
+            price_local = parse_price_inr(item.get("priceInr"))
+        if price_local <= 0:
+            continue
+
+        route_currency = normalize_route_currency(item.get("currency"))
+        price_inr = parse_price_inr(item.get("priceInr")) or convert_local_to_inr(
+            price_local, route_currency
+        )
+        stops = max(0, int(item.get("stops") or 0))
+        if bucket in ("NON_STOP", "NONSTOP") and stops != 0:
+            continue
+        if bucket == "ONE_STOP" and stops > 1:
+            continue
+
+        dep_time = parse_clock_time_hhmm(item.get("departureTime"))
+        arr_time = parse_clock_time_hhmm(item.get("arrivalTime"))
+        if not dep_time:
+            continue
+
+        airline_code = (str(item.get("airlineCode") or "UNK").strip().upper() or "UNK")[:8]
+        airline_name = (
+            re.sub(r"\s+", " ", str(item.get("airlineName") or airline_code).strip())
+            or airline_code
+        )[:64]
+        flight_numbers = (
+            re.sub(r"\s+", " ", str(item.get("flightNumbers") or f"{airline_code}-FLT").strip())
+            or f"{airline_code}-FLT"
+        )[:64]
+        duration_min = max(0, int(item.get("durationMin") or 0))
+        arrival_day_offset = max(0, min(3, int(item.get("arrivalDayOffset") or 0)))
+        layover_raw = item.get("layoverSummary")
+        layover_summary = (
+            re.sub(r"\s+", " ", str(layover_raw).strip())[:64]
+            if stops > 0 and layover_raw is not None and str(layover_raw).strip()
+            else (None if stops == 0 else ("1 stop" if stops == 1 else f"{stops} stops"))
+        )
+        is_best = bool(item.get("isBest"))
+        time_slot = classify_time_slot(dep_time)
+        flight_key = str(item.get("flightKey") or "").strip() or f"{flight_numbers}|{dep_time}|{stops}"
+
+        normalized: dict[str, Any] = {
+            "airlineCode": airline_code,
+            "airlineName": airline_name,
+            "flightNumbers": flight_numbers,
+            "departureTime": dep_time,
+            "arrivalTime": arr_time,
+            "arrivalDayOffset": arrival_day_offset,
+            "timeSlot": time_slot,
+            "durationMin": duration_min,
+            "stops": stops,
+            "layoverSummary": layover_summary,
+            "priceInr": price_inr,
+            "priceLocal": price_local,
+            "currency": route_currency,
+            "isBest": is_best,
+            "flightKey": flight_key,
+        }
+
+        prev = by_key.get(flight_key)
+        if prev is None or price_local < int(prev["priceLocal"]):
+            by_key[flight_key] = normalized
+        elif price_local == int(prev["priceLocal"]) and is_best and not prev["isBest"]:
+            by_key[flight_key] = normalized
+
+    flights = list(by_key.values())
+    flights.sort(
+        key=lambda f: (
+            int(f["priceLocal"]),
+            int(f["stops"]),
+            int(f["durationMin"]),
+            str(f["departureTime"]),
+        )
+    )
+    return flights[: max(1, int(limit))]
+
+
+def _parse_accessible_month_day(text: str) -> tuple[int, int] | None:
+    months = {
+        "jan": 1, "january": 1,
+        "feb": 2, "february": 2,
+        "mar": 3, "march": 3,
+        "apr": 4, "april": 4,
+        "may": 5,
+        "jun": 6, "june": 6,
+        "jul": 7, "july": 7,
+        "aug": 8, "august": 8,
+        "sep": 9, "sept": 9, "september": 9,
+        "oct": 10, "october": 10,
+        "nov": 11, "november": 11,
+        "dec": 12, "december": 12,
+    }
+    clean = str(text or "").strip()
+    m1 = re.search(
+        r"\b(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\s+(\d{1,2})\b",
+        clean,
+        flags=re.IGNORECASE,
+    )
+    if m1:
+        return (months[m1.group(1).lower()], int(m1.group(2)))
+    m2 = re.search(
+        r"\b(\d{1,2})\s+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t|tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b",
+        clean,
+        flags=re.IGNORECASE,
+    )
+    if m2:
+        return (months[m2.group(2).lower()], int(m2.group(1)))
+    return None
+
+
+def _month_day_diff(dep_md: tuple[int, int] | None, arr_md: tuple[int, int] | None) -> int | None:
+    if not dep_md or not arr_md:
+        return None
+    if dep_md == arr_md:
+        return 0
+    try:
+        d1 = date(2028, dep_md[0], dep_md[1])
+        d2 = date(2028, arr_md[0], arr_md[1])
+        diff = (d2 - d1).days
+        if diff < -180:
+            d2 = date(2029, arr_md[0], arr_md[1])
+            diff = (d2 - d1).days
+        if 0 <= diff <= 3:
+            return diff
+    except ValueError:
+        return None
+    return None
+
+
+def parse_card_daily_flight(
+    aria_label: str,
+    inner_text: str,
+    currency: str = "INR",
+    is_best: bool = False,
+) -> dict[str, Any] | None:
+    """Extract a DailyFlightOption dict from a rendered Google Flights card."""
+    curr = normalize_route_currency(currency)
+    price_local = parse_accessible_price_local(aria_label, curr) or parse_accessible_price_local(
+        inner_text, curr
+    )
+    if price_local <= 0:
+        return None
+    price_inr = convert_local_to_inr(price_local, curr)
+
+    aria_clean = str(aria_label or "").replace("\u202f", " ").replace("\xa0", " ")
+    text_clean = str(inner_text or "").replace("\u202f", " ").replace("\xa0", " ")
+    combined = f"{aria_clean}\n{text_clean}".strip()
+    if not combined:
+        return None
+
+    dep_time = ""
+    arr_time = ""
+    explicit_offset: int | None = None
+
+    # 1. Accessible aria-label ("Leaves ... at 6:15 AM on ... and arrives ... at 8:50 AM on ...")
+    leaves_match = re.search(
+        r"\b(?:leaves|departs)\b.*?\bat\s+(\d{1,2}:\d{2}(?:\s*[AP]\.?M\.?)?)(?:\s+on\s+([^.]+?))?(?=\s+and\s+(?:arrives|lands)|\.|$)",
+        aria_clean,
+        flags=re.IGNORECASE,
+    )
+    arrives_match = re.search(
+        r"\barrives\b.*?\bat\s+(\d{1,2}:\d{2}(?:\s*[AP]\.?M\.?)?)(?:\s+on\s+([^.]+?))?(?=\.|\s+Total\s+duration|$)",
+        aria_clean,
+        flags=re.IGNORECASE,
+    )
+    if leaves_match:
+        dep_time = parse_clock_time_hhmm(leaves_match.group(1))
+    if arrives_match:
+        arr_time = parse_clock_time_hhmm(arrives_match.group(1))
+    if leaves_match and arrives_match:
+        dep_md = _parse_accessible_month_day(leaves_match.group(2) or "")
+        arr_md = _parse_accessible_month_day(arrives_match.group(2) or "")
+        explicit_offset = _month_day_diff(dep_md, arr_md)
+
+    # 2. Fallback visible time range ("6:15 AM – 8:50 AM" or "06:15 – 08:50+1")
+    if not dep_time or not arr_time:
+        range_match = re.search(
+            r"(\d{1,2}:\d{2}(?:\s*[AP]\.?M\.?)?)\s*(?:[\u2013\u2014\-]|to)\s*(\d{1,2}:\d{2}(?:\s*[AP]\.?M\.?)?)(?:\s*\+(\d))?",
+            text_clean,
+            flags=re.IGNORECASE,
+        )
+        if range_match:
+            if not dep_time:
+                dep_time = parse_clock_time_hhmm(range_match.group(1))
+            if not arr_time:
+                arr_time = parse_clock_time_hhmm(range_match.group(2))
+            if explicit_offset is None and range_match.group(3):
+                explicit_offset = int(range_match.group(3))
+
+    if explicit_offset is None:
+        plus_match = re.search(r"\+(\d)\s*(?:d|day)?\b", combined, flags=re.IGNORECASE)
+        if plus_match and re.search(r"(?:arrives|\d{1,2}:\d{2}\s*\+\d)", combined, flags=re.IGNORECASE):
+            explicit_offset = int(plus_match.group(1))
+        elif re.search(r"\bnext\s+day\b", combined, flags=re.IGNORECASE):
+            explicit_offset = 1
+
+    if not dep_time:
+        return None
+
+    source_text = aria_clean if aria_clean.strip() else text_clean
+    stops = parse_accessible_stops(source_text)
+    if stops == 0 and "nonstop" not in source_text.lower() and "non-stop" not in source_text.lower():
+        stops = parse_accessible_stops(text_clean)
+
+    dur_match = re.search(
+        r"total\s+duration\s+(\d+\s*(?:d|day|hr|h|hour)[a-z0-9\s]*?)(?:\.|$|,|\n)",
+        source_text,
+        flags=re.IGNORECASE,
+    )
+    duration_min = parse_duration_minutes(dur_match.group(1)) if dur_match else 0
+    if duration_min <= 0:
+        generic_dur = re.search(
+            r"\b(\d+\s*(?:hr|h)\s*(?:\d+\s*(?:min|m))?|\d+\s*(?:min|m))\b",
+            combined,
+            flags=re.IGNORECASE,
+        )
+        duration_min = parse_duration_minutes(generic_dur.group(1)) if generic_dur else 0
+
+    airline_name = ""
+    with_match = re.search(
+        r"\bwith\s+([A-Za-z0-9 &'\-]+?)(?:\.|,|\s+Leaves\b|\s+Departs\b|\s+Operated\b)",
+        aria_clean,
+        flags=re.IGNORECASE,
+    )
+    if with_match:
+        airline_name = re.split(r"\s+and\s+|\s*,\s*", with_match.group(1).strip(), maxsplit=1)[0].strip()
+    if not airline_name:
+        lower_comb = combined.lower()
+        for known_name in AIRLINE_IATA_MAP:
+            if known_name in lower_comb:
+                airline_name = known_name.title()
+                break
+
+    airline_code = normalize_airline_code(airline_name) if airline_name else parse_accessible_airline(combined)
+    if not airline_name:
+        airline_name = _EMAIL_AIRLINE_NAMES.get(airline_code, airline_code)
+
+    flight_match = re.search(
+        r"\b((?=[A-Z0-9]*[A-Z])[A-Z0-9]{2}[-\s]?\d{2,4})\b", combined
+    )
+    flight_numbers = (
+        flight_match.group(1).replace(" ", "-").upper()[:64]
+        if flight_match
+        else f"{airline_code}-FLT"[:64]
+    )
+
+    layover_summary: str | None = None
+    if stops > 0:
+        lv_match = re.search(
+            r"(\d+\s*(?:hr|h)\s*(?:\d+\s*(?:min|m))?|\d+\s*(?:min|m))\s+(?:layover\s+(?:at|in)|in)\s+([A-Z]{3})\b",
+            combined,
+            flags=re.IGNORECASE,
+        )
+        if lv_match:
+            lv_dur = _format_duration_short(parse_duration_minutes(lv_match.group(1)))
+            lv_code = lv_match.group(2).upper()
+            layover_summary = f"{lv_dur} in {lv_code}" if lv_dur else f"Stop in {lv_code}"
+        else:
+            stop_code_match = re.search(r"\b(?:stop|layover)\s+(?:in|at)\s+([A-Z]{3})\b", combined, flags=re.IGNORECASE)
+            if stop_code_match:
+                layover_summary = f"Stop in {stop_code_match.group(1).upper()}"
+            else:
+                layover_summary = "1 stop" if stops == 1 else f"{stops} stops"
+
+    arrival_day_offset = _compute_arrival_day_offset(
+        None, None, dep_time, arr_time, explicit_offset=explicit_offset
+    )
+    flight_key = f"{flight_numbers}|{dep_time}|{stops}"
+
+    return {
+        "airlineCode": airline_code[:8],
+        "airlineName": airline_name[:64],
+        "flightNumbers": flight_numbers,
+        "departureTime": dep_time,
+        "arrivalTime": arr_time,
+        "arrivalDayOffset": arrival_day_offset,
+        "timeSlot": classify_time_slot(dep_time),
+        "durationMin": max(0, duration_min),
+        "stops": stops,
+        "layoverSummary": layover_summary,
+        "priceInr": price_inr,
+        "priceLocal": price_local,
+        "currency": curr,
+        "isBest": bool(is_best),
+        "flightKey": flight_key,
+    }
+
+
 def _extract_from_rendered_page(
     page: Page,
     stops_bucket: str | None,
     currency: str = "INR",
-) -> list[ParsedItinerary]:
-    """Run Layer 1 (aria-label + card innerText) and Layer 2 (ds:1 HTML) parsers."""
+) -> tuple[list[ParsedItinerary], list[dict[str, Any]]]:
+    """Run Layer 2 (DOM aria-label + card innerText) and fallback ds:1 parsers."""
     route_currency = normalize_route_currency(currency)
-    raw_cards: list[dict[str, str]] = page.evaluate(
+
+    # Best-effort single click on "View more flights" to capture flights beyond initial fold
+    try:
+        more_btn = page.locator(
+            'button:has-text("View more flights"), button[aria-label*="more flights" i]'
+        ).first
+        if more_btn.is_visible(timeout=800):
+            more_btn.click(timeout=2500)
+            page.wait_for_timeout(1500)
+    except Exception:
+        pass
+
+    raw_cards: list[dict[str, Any]] = page.evaluate(
         """() => {
             const seen = new Set();
             const out = [];
             const priceRe = /₹\\s?[\\d,]+|INR\\s?[\\d,]+|indian\\s+rupees?|\\$\\s?[\\d,]+|USD\\s?[\\d,]+|dollars?|£\\s?[\\d,]+|GBP\\s?[\\d,]+|pounds?|€\\s?[\\d,]+|EUR\\s?[\\d,]+|euros?|AED\\s?[\\d,]+|dirhams?|S\\$\\s?[\\d,]+|SGD\\s?[\\d,]+|A\\$\\s?[\\d,]+|AUD\\s?[\\d,]+|C\\$\\s?[\\d,]+|CAD\\s?[\\d,]+|¥\\s?[\\d,]+|JPY\\s?[\\d,]+|yen/i;
+
+            // Track whether an element sits under "Top/Best departing flights" vs "Other departing flights"
+            const isElementInBestSection = (el) => {
+                let node = el;
+                while (node && node !== document.body) {
+                    let prev = node.previousElementSibling;
+                    while (prev) {
+                        const heading = (prev.innerText || "").toLowerCase();
+                        if (heading.includes("other departing flights") || heading.includes("other flights")) {
+                            return false;
+                        }
+                        if (heading.includes("top departing flights") || heading.includes("best departing flights")) {
+                            return true;
+                        }
+                        prev = prev.previousElementSibling;
+                    }
+                    node = node.parentElement;
+                }
+                return false;
+            };
+
             const push = (el, ariaOverride) => {
                 if (!el || seen.has(el)) return;
                 seen.add(el);
                 const aria = ariaOverride !== undefined ? ariaOverride : (el.getAttribute("aria-label") || "");
                 const text = el.innerText || "";
-                if (aria || text) out.push({ aria, text });
+                if (aria || text) out.push({ aria, text, isBest: isElementInBestSection(el) });
             };
 
             document.querySelectorAll("li.pIav2d, [role='listitem'], li").forEach((el) => {
@@ -925,22 +1341,26 @@ def _extract_from_rendered_page(
     )
 
     parsed: list[ParsedItinerary] = []
+    daily_raw: list[dict[str, Any]] = []
     dedupe_keys: set[tuple[str, int, int, int]] = set()
     for card in raw_cards:
-        item = parse_card_aria_and_text(
-            card.get("aria") or "",
-            card.get("text") or "",
-            currency=route_currency,
+        aria = card.get("aria") or ""
+        text = card.get("text") or ""
+        is_best = bool(card.get("isBest"))
+        item = parse_card_aria_and_text(aria, text, currency=route_currency)
+        if item is not None:
+            key = (item.airline_code, item.stops, item.duration_min, item.price_inr)
+            if key not in dedupe_keys:
+                dedupe_keys.add(key)
+                parsed.append(item)
+        daily = parse_card_daily_flight(
+            aria, text, currency=route_currency, is_best=is_best
         )
-        if item is None:
-            continue
-        key = (item.airline_code, item.stops, item.duration_min, item.price_inr)
-        if key in dedupe_keys:
-            continue
-        dedupe_keys.add(key)
-        parsed.append(item)
+        if daily is not None:
+            daily_raw.append(daily)
 
     itineraries = filter_itineraries_by_stops(parsed, stops_bucket)
+    daily_flights = finalize_daily_flights(daily_raw, stops_bucket=stops_bucket, limit=40)
 
     # Layer 2 (Fallback): Rendered HTML ds:1 payload (only if currency matches safely)
     if not itineraries:
@@ -948,11 +1368,11 @@ def _extract_from_rendered_page(
         if route_currency == "INR" or not re.search(
             r"₹|\bindian\s+rupees?\b", html, flags=re.IGNORECASE
         ):
-            itineraries = parse_ds1_payload(
-                html, stops_bucket=stops_bucket, currency=route_currency
+            itineraries, daily_flights = _parse_ds1_both(
+                html, stops_bucket=stops_bucket, currency=route_currency, max_flights=40
             )
 
-    return itineraries
+    return (itineraries, daily_flights)
 
 
 def wait_for_flight_results(page: Page, timeout_ms: int = 22000) -> None:
@@ -999,8 +1419,8 @@ def wait_for_flight_results(page: Page, timeout_ms: int = 22000) -> None:
 def fetch_via_playwright(
     context: BrowserContext,
     route: dict[str, Any],
-) -> tuple[list[ParsedItinerary], str, str, int, str, str, str, int, str]:
-    """Render Google Flights in headless Chromium and extract top-3 itineraries."""
+) -> tuple[list[ParsedItinerary], list[dict[str, Any]], str, str, int, str, str, str, int, str]:
+    """Render Google Flights in headless Chromium and extract top-3 + all daily flights."""
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
     stops_bucket = route.get("stops_bucket")
@@ -1018,6 +1438,7 @@ def fetch_via_playwright(
     via = "tfs"
     tfs_ms = 0
     tfs_title = ""
+    daily_flights: list[dict[str, Any]] = []
 
     try:
         # Primary attempt: canonical CBwQAh... tfs= protobuf URL
@@ -1026,7 +1447,9 @@ def fetch_via_playwright(
         handle_consent_if_present(page)
         wait_for_flight_results(page, timeout_ms=22000)
 
-        itineraries = _extract_from_rendered_page(page, stops_bucket, route_currency)
+        itineraries, daily_flights = _extract_from_rendered_page(
+            page, stops_bucket, route_currency
+        )
         tfs_ms = int(round((time.perf_counter() - tfs_started) * 1000))
         try:
             tfs_title = (page.title() or "").replace("\n", " ").strip()[:120]
@@ -1040,7 +1463,9 @@ def fetch_via_playwright(
             handle_consent_if_present(page)
             wait_for_flight_results(page, timeout_ms=22000)
 
-            itineraries = _extract_from_rendered_page(page, stops_bucket, route_currency)
+            itineraries, daily_flights = _extract_from_rendered_page(
+                page, stops_bucket, route_currency
+            )
 
         final_url = page.url or natural_url
         try:
@@ -1069,6 +1494,7 @@ def fetch_via_playwright(
 
         return (
             itineraries,
+            daily_flights,
             final_url,
             title,
             li_count,
@@ -1124,27 +1550,91 @@ def _extract_ds1_raw(html: str) -> str:
     return ""
 
 
-def parse_ds1_payload(
+def _format_ds1_layover_summary(
+    details: list[Any],
+    legs: list[list[Any]],
+    stops: int,
+) -> str | None:
+    if stops <= 0:
+        return None
+
+    # Prefer explicit layovers array in details[13] when present
+    layover_parts: list[tuple[int, str]] = []
+    if len(details) > 13 and isinstance(details[13], list):
+        for lv in details[13]:
+            if isinstance(lv, list) and lv:
+                dur = parse_duration_minutes(lv[0]) if len(lv) > 0 else 0
+                code = ""
+                for candidate in lv[1:4]:
+                    if isinstance(candidate, str) and re.fullmatch(r"[A-Za-z]{3}", candidate.strip()):
+                        code = candidate.strip().upper()
+                        break
+                if dur > 0 or code:
+                    layover_parts.append((dur, code))
+
+    # Derive from adjacent legs when details[13] is absent
+    if not layover_parts and len(legs) >= 2:
+        for idx in range(len(legs) - 1):
+            cur_leg = legs[idx]
+            nxt_leg = legs[idx + 1]
+            arr_code = (
+                str(cur_leg[6]).strip().upper()
+                if len(cur_leg) > 6 and isinstance(cur_leg[6], str) and re.fullmatch(r"[A-Za-z]{3}", cur_leg[6].strip())
+                else ""
+            )
+            arr_t = parse_clock_time_hhmm(cur_leg[10]) if len(cur_leg) > 10 else ""
+            dep_t = parse_clock_time_hhmm(nxt_leg[8]) if len(nxt_leg) > 8 else ""
+            arr_d = _parse_date_tuple(cur_leg[21]) if len(cur_leg) > 21 else None
+            dep_d = _parse_date_tuple(nxt_leg[20]) if len(nxt_leg) > 20 else None
+            dur = 0
+            a_min = _hhmm_to_minutes(arr_t)
+            d_min = _hhmm_to_minutes(dep_t)
+            if a_min is not None and d_min is not None:
+                day_diff = (dep_d - arr_d).days if (arr_d and dep_d) else (1 if d_min < a_min else 0)
+                dur = max(0, (day_diff * 1440) + (d_min - a_min))
+            if dur > 0 or arr_code:
+                layover_parts.append((dur, arr_code))
+
+    if stops == 1 and layover_parts:
+        dur, code = layover_parts[0]
+        dur_str = _format_duration_short(dur)
+        if dur_str and code:
+            return f"{dur_str} in {code}"
+        if code:
+            return f"Stop in {code}"
+        if dur_str:
+            return f"{dur_str} layover"
+
+    if stops >= 2 and layover_parts:
+        codes = [code for _, code in layover_parts if code]
+        if codes:
+            return f"{stops} stops ({', '.join(codes[:3])})"
+
+    return "1 stop" if stops == 1 else f"{stops} stops"
+
+
+def _parse_ds1_both(
     html: str,
     stops_bucket: str | None = None,
     currency: str = "INR",
-) -> list[ParsedItinerary]:
-    """Defensively parse `AF_initDataCallback` `ds:1` JSON from Google Flights HTML."""
+    max_flights: int = 40,
+) -> tuple[list[ParsedItinerary], list[dict[str, Any]]]:
+    """Parse Google Flights `ds:1` HTML into (top3_itineraries, all_daily_flights)."""
     route_currency = normalize_route_currency(currency)
     raw_json = _extract_ds1_raw(html)
     if not raw_json:
-        return []
+        return ([], [])
 
     try:
         payload = json.loads(raw_json)
     except json.JSONDecodeError:
-        return []
+        return ([], [])
 
     if not isinstance(payload, list):
-        return []
+        return ([], [])
 
-    itinerary_groups: list[Any] = []
-    for path in ((2, 0), (3, 0)):
+    tagged_entries: list[tuple[bool, Any]] = []
+    for path, is_best in (((2, 0), True), ((3, 0), False)):
         node: Any = payload
         for idx in path:
             if isinstance(node, list) and idx < len(node):
@@ -1153,76 +1643,146 @@ def parse_ds1_payload(
                 node = None
                 break
         if isinstance(node, list):
-            itinerary_groups.extend(node)
+            for entry in node:
+                tagged_entries.append((is_best, entry))
 
     parsed: list[ParsedItinerary] = []
-    for entry in itinerary_groups:
-        if not isinstance(entry, list) or len(entry) < 2:
-            continue
+    daily_raw: list[dict[str, Any]] = []
 
-        # Price is typically at entry[1][0][1]
-        price_local = 0
-        price_block = entry[1]
-        if (
-            isinstance(price_block, list)
-            and price_block
-            and isinstance(price_block[0], list)
-            and len(price_block[0]) > 1
-        ):
-            price_local = parse_price_inr(price_block[0][1])
+    for is_best, entry in tagged_entries:
+        try:
+            if not isinstance(entry, list) or len(entry) < 2:
+                continue
 
-        if price_local <= 0:
-            continue
-        price_inr = convert_local_to_inr(price_local, route_currency)
+            # Price is typically at entry[1][0][1]
+            price_local = 0
+            price_block = entry[1]
+            if (
+                isinstance(price_block, list)
+                and price_block
+                and isinstance(price_block[0], list)
+                and len(price_block[0]) > 1
+            ):
+                price_local = parse_price_inr(price_block[0][1])
 
-        details = entry[0] if isinstance(entry[0], list) else []
-        legs_raw = details[2] if len(details) > 2 and isinstance(details[2], list) else []
-        legs = [leg for leg in legs_raw if isinstance(leg, list)]
+            if price_local <= 0:
+                continue
+            price_inr = convert_local_to_inr(price_local, route_currency)
 
-        airline_name: str = ""
-        flight_parts: list[str] = []
-        duration_min = 0
+            details = entry[0] if isinstance(entry[0], list) else []
+            legs_raw = details[2] if len(details) > 2 and isinstance(details[2], list) else []
+            legs = [leg for leg in legs_raw if isinstance(leg, list)]
 
-        if len(details) > 9 and isinstance(details[9], (int, float)):
-            duration_min = max(0, int(round(details[9])))
+            airline_name: str = ""
+            flight_parts: list[str] = []
+            duration_min = 0
 
-        for leg in legs:
-            # Common Google Flights leg layout: leg[22] = [carrier_code, flight_num, ..., airline_name]
-            if len(leg) > 22 and isinstance(leg[22], list) and leg[22]:
-                code_part = str(leg[22][0]).strip() if len(leg[22]) > 0 and leg[22][0] else ""
-                num_part = str(leg[22][1]).strip() if len(leg[22]) > 1 and leg[22][1] else ""
-                if code_part and num_part:
-                    flight_parts.append(f"{code_part}-{num_part}")
-                if not airline_name and len(leg[22]) > 3 and leg[22][3]:
-                    airline_name = str(leg[22][3]).strip()
-                elif not airline_name and code_part:
-                    airline_name = code_part
-            if duration_min <= 0 and len(leg) > 11 and isinstance(leg[11], (int, float)):
-                duration_min += max(0, int(round(leg[11])))
+            if len(details) > 9 and isinstance(details[9], (int, float)):
+                duration_min = max(0, int(round(details[9])))
 
-        if not airline_name and len(details) > 1 and isinstance(details[1], list) and details[1]:
-            airline_name = str(details[1][0]).strip()
+            for leg in legs:
+                # Common Google Flights leg layout: leg[22] = [carrier_code, flight_num, ..., airline_name]
+                if len(leg) > 22 and isinstance(leg[22], list) and leg[22]:
+                    code_part = str(leg[22][0]).strip() if len(leg[22]) > 0 and leg[22][0] else ""
+                    num_part = str(leg[22][1]).strip() if len(leg[22]) > 1 and leg[22][1] else ""
+                    if code_part and num_part:
+                        flight_parts.append(f"{code_part}-{num_part}")
+                    if not airline_name and len(leg[22]) > 3 and leg[22][3]:
+                        airline_name = str(leg[22][3]).strip()
+                    elif not airline_name and code_part:
+                        airline_name = code_part
+                if duration_min <= 0 and len(leg) > 11 and isinstance(leg[11], (int, float)):
+                    duration_min += max(0, int(round(leg[11])))
 
-        flight_numbers = " / ".join(dict.fromkeys(flight_parts))
-        airline_code = normalize_airline_code(airline_name, flight_numbers)
-        if not flight_numbers:
-            flight_numbers = f"{airline_code}-FLT"
+            if not airline_name and len(details) > 1 and isinstance(details[1], list) and details[1]:
+                airline_name = str(details[1][0]).strip()
 
-        stops = max(0, len(legs) - 1) if legs else 0
+            flight_numbers = " / ".join(dict.fromkeys(flight_parts))
+            airline_code = normalize_airline_code(airline_name, flight_numbers)
+            if not flight_numbers:
+                flight_numbers = f"{airline_code}-FLT"
+            if not airline_name:
+                airline_name = _EMAIL_AIRLINE_NAMES.get(airline_code, airline_code)
 
-        parsed.append(
-            ParsedItinerary(
-                airline_code=airline_code[:8],
-                flight_numbers=flight_numbers[:48],
-                stops=stops,
-                duration_min=max(0, duration_min),
-                price_inr=price_inr,
-                price_local=price_local,
-                currency=route_currency,
+            stops = max(0, len(legs) - 1) if legs else 0
+
+            parsed.append(
+                ParsedItinerary(
+                    airline_code=airline_code[:8],
+                    flight_numbers=flight_numbers[:48],
+                    stops=stops,
+                    duration_min=max(0, duration_min),
+                    price_inr=price_inr,
+                    price_local=price_local,
+                    currency=route_currency,
+                )
             )
-        )
 
-    return filter_itineraries_by_stops(_dedupe_itineraries(parsed), stops_bucket)
+            # Extract full daily flight timing details from first/last legs safely
+            if legs:
+                first_leg = legs[0]
+                last_leg = legs[-1]
+                dep_time = parse_clock_time_hhmm(first_leg[8]) if len(first_leg) > 8 else ""
+                arr_time = parse_clock_time_hhmm(last_leg[10]) if len(last_leg) > 10 else ""
+                if not dep_time and len(details) > 5:
+                    dep_time = parse_clock_time_hhmm(details[5])
+                if not arr_time and len(details) > 6:
+                    arr_time = parse_clock_time_hhmm(details[6])
+                if dep_time:
+                    dep_date = _parse_date_tuple(first_leg[20]) if len(first_leg) > 20 else None
+                    arr_date = _parse_date_tuple(last_leg[21]) if len(last_leg) > 21 else None
+                    arrival_day_offset = _compute_arrival_day_offset(
+                        dep_date, arr_date, dep_time, arr_time
+                    )
+                    layover_summary = _format_ds1_layover_summary(details, legs, stops)
+                    daily_raw.append(
+                        {
+                            "airlineCode": airline_code[:8],
+                            "airlineName": airline_name[:64],
+                            "flightNumbers": flight_numbers[:64],
+                            "departureTime": dep_time,
+                            "arrivalTime": arr_time,
+                            "arrivalDayOffset": arrival_day_offset,
+                            "durationMin": max(0, duration_min),
+                            "stops": stops,
+                            "layoverSummary": layover_summary,
+                            "priceInr": price_inr,
+                            "priceLocal": price_local,
+                            "currency": route_currency,
+                            "isBest": is_best,
+                        }
+                    )
+        except Exception:
+            continue
+
+    top3 = filter_itineraries_by_stops(_dedupe_itineraries(parsed), stops_bucket)
+    daily_flights = finalize_daily_flights(
+        daily_raw, stops_bucket=stops_bucket, limit=max_flights
+    )
+    return (top3, daily_flights)
+
+
+def parse_ds1_payload(
+    html: str,
+    stops_bucket: str | None = None,
+    currency: str = "INR",
+) -> list[ParsedItinerary]:
+    """Defensively parse `AF_initDataCallback` `ds:1` JSON into top-3 cheapest itineraries."""
+    top3, _daily = _parse_ds1_both(html, stops_bucket=stops_bucket, currency=currency)
+    return top3
+
+
+def parse_ds1_all_daily_flights(
+    html: str,
+    stops_bucket: str | None = None,
+    currency: str = "INR",
+    max_flights: int = 40,
+) -> list[dict[str, Any]]:
+    """Defensively parse `AF_initDataCallback` `ds:1` JSON into up to 40 DailyFlightOptions."""
+    _top3, daily = _parse_ds1_both(
+        html, stops_bucket=stops_bucket, currency=currency, max_flights=max_flights
+    )
+    return daily
 
 
 def format_traceback_location(exc: BaseException) -> str:
@@ -1377,8 +1937,8 @@ def _extract_ds1_length(html: str) -> int:
 
 def fetch_via_curl_cffi(
     route: dict[str, Any],
-) -> tuple[list[ParsedItinerary], str, int, str, str, str]:
-    """Fetch clean Google Flights tfs= HTML via curl_cffi with fresh-session retry."""
+) -> tuple[list[ParsedItinerary], list[dict[str, Any]], str, int, str, str, str]:
+    """Fetch clean Google Flights tfs= HTML via curl_cffi into top-3 + all daily flights."""
     route_currency = normalize_route_currency(route.get("currency"))
     gl_code = resolve_gl_code(route.get("pos_country"))
     tfs_url = build_canonical_tfs_url(route)
@@ -1386,7 +1946,7 @@ def fetch_via_curl_cffi(
     try:
         from curl_cffi import requests as cffi_requests
     except Exception as exc:
-        return ([], f"import_error:{type(exc).__name__}", 0, "unavailable", tfs_url, "")
+        return ([], [], f"import_error:{type(exc).__name__}", 0, "unavailable", tfs_url, "")
 
     accept_lang = {
         "in": "en-IN,en;q=0.9",
@@ -1449,11 +2009,19 @@ def fetch_via_curl_cffi(
                 last_status = f"{resp.status_code}:currency_mismatch"
                 continue
 
-            itineraries = parse_ds1_payload(
-                html, stops_bucket=stops_bucket, currency=route_currency
+            itineraries, daily_flights = _parse_ds1_both(
+                html, stops_bucket=stops_bucket, currency=route_currency, max_flights=40
             )
             if itineraries:
-                return (itineraries, last_status, last_ds1_len, last_ds1_head, last_url, last_title)
+                return (
+                    itineraries,
+                    daily_flights,
+                    last_status,
+                    last_ds1_len,
+                    last_ds1_head,
+                    last_url,
+                    last_title,
+                )
         except Exception as exc:
             last_status = f"err:{type(exc).__name__}"
             last_ds1_head = re.sub(r"\s+", " ", str(exc)).strip()[:120] or "error"
@@ -1464,7 +2032,7 @@ def fetch_via_curl_cffi(
                 except Exception:
                     pass
 
-    return ([], last_status, last_ds1_len, last_ds1_head, last_url, last_title)
+    return ([], [], last_status, last_ds1_len, last_ds1_head, last_url, last_title)
 
 
 def _format_duration_short(minutes: int) -> str:
@@ -1577,7 +2145,7 @@ def parse_all_daily_flights(
                 if isinstance(item, dict):
                     tagged_candidates.append((is_best, item))
 
-    by_key: dict[str, dict[str, Any]] = {}
+    raw_flights: list[dict[str, Any]] = []
     for is_best, item in tagged_candidates:
         price_local = parse_price_inr(item.get("price"))
         if price_local <= 0:
@@ -1628,52 +2196,32 @@ def parse_all_daily_flights(
         dep_date, dep_time = _parse_local_datetime_parts(dep_airport.get("time"))
         arr_date, arr_time = _parse_local_datetime_parts(arr_airport.get("time"))
 
-        arrival_day_offset = 0
-        if dep_date is not None and arr_date is not None:
-            arrival_day_offset = max(0, min(3, (arr_date - dep_date).days))
-
-        time_slot = classify_time_slot(dep_time)
+        arrival_day_offset = _compute_arrival_day_offset(
+            dep_date, arr_date, dep_time, arr_time
+        )
         layover_summary = _format_layover_summary(item, stops)
         flight_key = f"{flight_numbers}|{dep_time}|{stops}"
 
-        entry: dict[str, Any] = {
-            "airlineCode": airline_code[:8],
-            "airlineName": airline_name[:64],
-            "flightNumbers": flight_numbers,
-            "departureTime": dep_time,
-            "arrivalTime": arr_time,
-            "arrivalDayOffset": arrival_day_offset,
-            "timeSlot": time_slot,
-            "durationMin": duration_min,
-            "stops": stops,
-            "layoverSummary": layover_summary,
-            "priceLocal": price_local,
-            "currency": route_currency,
-            "priceInr": price_inr,
-            "isBest": bool(is_best),
-            "flightKey": flight_key,
-        }
-
-        prev = by_key.get(flight_key)
-        if prev is None or price_local < int(prev.get("priceLocal", prev["priceInr"])):
-            by_key[flight_key] = entry
-        elif (
-            price_local == int(prev.get("priceLocal", prev["priceInr"]))
-            and is_best
-            and not prev["isBest"]
-        ):
-            by_key[flight_key] = entry
-
-    flights = list(by_key.values())
-    flights.sort(
-        key=lambda f: (
-            int(f.get("priceLocal", f["priceInr"])),
-            int(f["stops"]),
-            int(f["durationMin"]),
-            str(f["departureTime"]),
+        raw_flights.append(
+            {
+                "airlineCode": airline_code[:8],
+                "airlineName": airline_name[:64],
+                "flightNumbers": flight_numbers,
+                "departureTime": dep_time,
+                "arrivalTime": arr_time,
+                "arrivalDayOffset": arrival_day_offset,
+                "durationMin": duration_min,
+                "stops": stops,
+                "layoverSummary": layover_summary,
+                "priceLocal": price_local,
+                "currency": route_currency,
+                "priceInr": price_inr,
+                "isBest": bool(is_best),
+                "flightKey": flight_key,
+            }
         )
-    )
-    return flights[:max_flights]
+
+    return finalize_daily_flights(raw_flights, stops_bucket=bucket, limit=max_flights)
 
 
 def build_serpapi_params(route: dict[str, Any], api_key: str) -> dict[str, str]:
@@ -1821,7 +2369,7 @@ def fetch_via_serpapi(
 def fetch_via_playwright_ui(
     browser: Browser,
     route: dict[str, Any],
-) -> tuple[list[ParsedItinerary], str, str, int, str, str, str, str, str, int, str, int]:
+) -> tuple[list[ParsedItinerary], list[dict[str, Any]], str, str, int, str, str, str, str, str, int, str, int]:
     """Navigate directly to verified tfs+tfu Google Flights URL with SSR-first parsing."""
     origin = str(route["origin"]).strip().upper()
     destination = str(route["destination"]).strip().upper()
@@ -1935,6 +2483,7 @@ def fetch_via_playwright_ui(
             title = ""
 
         itineraries: list[ParsedItinerary] = []
+        daily_flights: list[dict[str, Any]] = []
         ssr_currency_ok = route_currency == "INR" or not re.search(
             r"₹|\bindian\s+rupees?\b", ssr_html, flags=re.IGNORECASE
         )
@@ -1943,10 +2492,9 @@ def fetch_via_playwright_ui(
             and ssr_currency_ok
             and _page_matches_route(title, ssr_html, origin, destination)
         ):
-            ssr_parsed = parse_ds1_payload(
-                ssr_html, stops_bucket=stops_bucket, currency=route_currency
+            itineraries, daily_flights = _parse_ds1_both(
+                ssr_html, stops_bucket=stops_bucket, currency=route_currency, max_flights=40
             )
-            itineraries = filter_itineraries_by_stops(_dedupe_itineraries(ssr_parsed), stops_bucket)
             if itineraries:
                 final_url = page.url or tfs_url
                 via = "tfs_ssr"
@@ -1954,6 +2502,7 @@ def fetch_via_playwright_ui(
                 rpc_log = ",".join(rpc_entries) if rpc_entries else "none"
                 return (
                     itineraries,
+                    daily_flights,
                     final_url,
                     title,
                     li_count,
@@ -1976,7 +2525,7 @@ def fetch_via_playwright_ui(
         final_url, title, body_text = _read_page_state()
         route_matched = _page_matches_route(title, body_text, origin, destination)
         if route_matched:
-            itineraries = _extract_from_rendered_page(
+            itineraries, daily_flights = _extract_from_rendered_page(
                 page, stops_bucket, currency=route_currency
             )
 
@@ -1991,7 +2540,7 @@ def fetch_via_playwright_ui(
             final_url, title, body_text = _read_page_state()
             route_matched = _page_matches_route(title, body_text, origin, destination)
             if route_matched:
-                itineraries = _extract_from_rendered_page(
+                itineraries, daily_flights = _extract_from_rendered_page(
                     page, stops_bucket, currency=route_currency
                 )
 
@@ -2027,6 +2576,7 @@ def fetch_via_playwright_ui(
         rpc_log = ",".join(rpc_entries) if rpc_entries else "none"
         return (
             itineraries,
+            daily_flights,
             final_url,
             title,
             li_count,
@@ -2055,6 +2605,7 @@ def fetch_via_playwright_ui(
         body_snippet = f"[ui_error:{ui_step}] {type(exc).__name__}: {str(exc)[:180]}"
         rpc_log = ",".join(rpc_entries) if rpc_entries else "none"
         return (
+            [],
             [],
             final_url,
             title,
@@ -2126,10 +2677,17 @@ def poll_single_route(
     }
 
     try:
-        itineraries, cffi_status, cffi_ds1_len, cffi_ds1_head, final_url, page_title = (
-            fetch_via_curl_cffi(route)
-        )
+        (
+            itineraries,
+            cffi_all_flights,
+            cffi_status,
+            cffi_ds1_len,
+            cffi_ds1_head,
+            final_url,
+            page_title,
+        ) = fetch_via_curl_cffi(route)
         if itineraries:
+            all_daily_flights = cffi_all_flights
             source_layer = "google_flights_ssr"
             via = "cffi_ds1"
             ui_step = "ok_cffi"
@@ -2137,6 +2695,7 @@ def poll_single_route(
             browser = get_browser()
             (
                 itineraries,
+                pw_all_flights,
                 final_url,
                 page_title,
                 li_count,
@@ -2149,6 +2708,8 @@ def poll_single_route(
                 rpc_log,
                 ds1_len,
             ) = fetch_via_playwright_ui(browser, route)
+            if itineraries:
+                all_daily_flights = pw_all_flights
         if not itineraries:
             sp_itins, sp_all_flights, sp_insights, sp_source, sp_via, serpapi_err = (
                 fetch_via_serpapi_full(route)
