@@ -11,6 +11,7 @@ import {
   Bell,
   Bookmark,
   Check,
+  ExternalLink,
   Loader2,
   Plane,
   Plus,
@@ -36,6 +37,7 @@ import { DatePicker } from "@/components/ui/DatePicker";
 import { getAirportCityName, resolveAirportCode } from "@/lib/airports";
 import { getDefaultTrackingDateIso } from "@/lib/regions";
 import {
+  buildGoogleFlightsUrl,
   computePriceVerdict,
   formatDepartureCountdown,
   formatDisplayDate,
@@ -79,6 +81,17 @@ interface LookupResponse {
   origin?: { iata: string; city: string | null; name: string | null };
   destination?: { iata: string; city: string | null; name: string | null };
   trackedMatches?: LookupTrackedMatch[];
+}
+
+interface HeroSearchResult {
+  kind: "multiple" | "missing";
+  origin: string;
+  originCity: string;
+  destination: string;
+  destinationCity: string;
+  departDate: string;
+  matchingRoutes: TrackedRoute[];
+  googleFlightsUrl: string;
 }
 
 function VerdictPill({
@@ -409,6 +422,8 @@ export function HomePageClient() {
   const [quickDest, setQuickDest] = useState("BOM");
   const [quickDate, setQuickDate] = useState("");
   const [quickError, setQuickError] = useState<string | null>(null);
+  const [heroSearchResult, setHeroSearchResult] =
+    useState<HeroSearchResult | null>(null);
   const quickTouchedRef = React.useRef(false);
 
   const heroTrackedDates = useMemo(() => {
@@ -1162,6 +1177,7 @@ export function HomePageClient() {
             onSubmit={(e) => {
               e.preventDefault();
               setQuickError(null);
+              setHeroSearchResult(null);
               const resolvedFrom = resolveAirportCode(quickOrigin, regionKey);
               const resolvedTo = resolveAirportCode(quickDest, regionKey);
               if (!resolvedFrom || !resolvedTo) {
@@ -1175,39 +1191,99 @@ export function HomePageClient() {
               setQuickOrigin(resolvedFrom.code);
               setQuickDest(resolvedTo.code);
 
+              // Collect all tracked routes for this pair, preferring active region if duplicate dates exist
+              const rawMatches = routes.filter(
+                (r) =>
+                  r.origin === resolvedFrom.code &&
+                  r.destination === resolvedTo.code
+              );
+              const byDate = new Map<string, TrackedRoute>();
+              for (const r of rawMatches) {
+                const dk = r.departDate.slice(0, 10);
+                const prev = byDate.get(dk);
+                if (
+                  !prev ||
+                  (r.posCountry.toUpperCase() === country.toUpperCase() &&
+                    prev.posCountry.toUpperCase() !== country.toUpperCase())
+                ) {
+                  byDate.set(dk, r);
+                }
+              }
+              const pairRoutes = Array.from(byDate.values()).sort((a, b) =>
+                a.departDate.localeCompare(b.departDate)
+              );
+
               const cleanDate = quickDate.trim();
               if (cleanDate) {
-                const exactMatch = routes.find(
-                  (r) =>
-                    r.origin === resolvedFrom.code &&
-                    r.destination === resolvedTo.code &&
-                    r.departDate.slice(0, 10) === cleanDate
+                const exactMatch = pairRoutes.find(
+                  (r) => r.departDate.slice(0, 10) === cleanDate
                 );
                 if (exactMatch) {
                   router.push(`/route/${exactMatch.slug}`);
                   return;
                 }
-                openAddModal({
+                setHeroSearchResult({
+                  kind: "missing",
                   origin: resolvedFrom.code,
+                  originCity: resolvedFrom.city,
                   destination: resolvedTo.code,
+                  destinationCity: resolvedTo.city,
                   departDate: cleanDate,
+                  matchingRoutes: pairRoutes,
+                  googleFlightsUrl: buildGoogleFlightsUrl(
+                    resolvedFrom.code,
+                    resolvedTo.code,
+                    cleanDate,
+                    "ANY",
+                    currency,
+                    country
+                  ),
                 });
                 return;
               }
 
-              const pairMatch = routes.find(
-                (r) =>
-                  r.origin === resolvedFrom.code &&
-                  r.destination === resolvedTo.code
-              );
-              if (pairMatch) {
-                router.push(`/route/${pairMatch.slug}`);
+              if (pairRoutes.length === 1) {
+                router.push(`/route/${pairRoutes[0].slug}`);
                 return;
               }
 
-              openAddModal({
+              if (pairRoutes.length >= 2) {
+                setHeroSearchResult({
+                  kind: "multiple",
+                  origin: resolvedFrom.code,
+                  originCity: resolvedFrom.city,
+                  destination: resolvedTo.code,
+                  destinationCity: resolvedTo.city,
+                  departDate: "",
+                  matchingRoutes: pairRoutes,
+                  googleFlightsUrl: buildGoogleFlightsUrl(
+                    resolvedFrom.code,
+                    resolvedTo.code,
+                    pairRoutes[0].departDate.slice(0, 10),
+                    "ANY",
+                    currency,
+                    country
+                  ),
+                });
+                return;
+              }
+
+              setHeroSearchResult({
+                kind: "missing",
                 origin: resolvedFrom.code,
+                originCity: resolvedFrom.city,
                 destination: resolvedTo.code,
+                destinationCity: resolvedTo.city,
+                departDate: "",
+                matchingRoutes: [],
+                googleFlightsUrl: buildGoogleFlightsUrl(
+                  resolvedFrom.code,
+                  resolvedTo.code,
+                  getDefaultTrackingDateIso(35),
+                  "ANY",
+                  currency,
+                  country
+                ),
               });
             }}
             className="rounded-2xl border border-[#E6C999]/[0.20] bg-[#15100C]/92 backdrop-blur-md p-3.5 sm:p-4 shadow-[0_22px_58px_rgba(0,0,0,0.62)]"
@@ -1220,6 +1296,7 @@ export function HomePageClient() {
                 onChange={(code) => {
                   quickTouchedRef.current = true;
                   setQuickError(null);
+                  setHeroSearchResult(null);
                   setQuickOrigin(code);
                 }}
                 placeholder="City or airport (e.g. Ranchi)"
@@ -1233,6 +1310,7 @@ export function HomePageClient() {
                   onClick={() => {
                     quickTouchedRef.current = true;
                     setQuickError(null);
+                    setHeroSearchResult(null);
                     setQuickOrigin(quickDest);
                     setQuickDest(quickOrigin);
                   }}
@@ -1251,6 +1329,7 @@ export function HomePageClient() {
                 onChange={(code) => {
                   quickTouchedRef.current = true;
                   setQuickError(null);
+                  setHeroSearchResult(null);
                   setQuickDest(code);
                 }}
                 placeholder="City or airport (e.g. Bangalore)"
@@ -1262,7 +1341,10 @@ export function HomePageClient() {
                 id="hero-date"
                 label="Departure (Optional)"
                 value={quickDate}
-                onChange={(val) => setQuickDate(val)}
+                onChange={(val) => {
+                  setHeroSearchResult(null);
+                  setQuickDate(val);
+                }}
                 optional
                 placeholder="Any date"
                 highlightedDates={heroTrackedDates}
@@ -1274,7 +1356,7 @@ export function HomePageClient() {
                 className="btn-champagne inline-flex h-[46px] w-full lg:w-auto items-center justify-center gap-2 rounded-xl px-5 text-xs sm:text-[13px] font-semibold whitespace-nowrap shrink-0"
               >
                 <Search className="h-3.5 w-3.5 stroke-[2.4]" />
-                <span>Search &amp; Track</span>
+                <span>Search</span>
               </button>
             </div>
 
@@ -1287,6 +1369,162 @@ export function HomePageClient() {
               )}
             </div>
           </form>
+
+          {heroSearchResult && (
+            <div
+              role="region"
+              aria-label="Search results"
+              className="mt-3 rounded-2xl border border-[#E6C999]/20 bg-[#15100C]/95 backdrop-blur-md p-4 sm:p-5 shadow-[0_18px_48px_rgba(0,0,0,0.58)] space-y-3.5"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 space-y-1">
+                  <div className="text-[11px] font-medium uppercase tracking-[0.1em] text-[#E6C999]">
+                    Search Results
+                  </div>
+                  {heroSearchResult.kind === "multiple" ? (
+                    <p className="text-sm font-medium text-[#F6F1E9]">
+                      Tracked dates for {heroSearchResult.originCity} to{" "}
+                      {heroSearchResult.destinationCity}:
+                    </p>
+                  ) : heroSearchResult.matchingRoutes.length > 0 &&
+                    heroSearchResult.departDate ? (
+                    <p className="text-sm text-[#F6F1E9]">
+                      No tracked flights on{" "}
+                      <span className="font-semibold text-[#E6C999]">
+                        {formatDisplayDate(heroSearchResult.departDate)}
+                      </span>{" "}
+                      yet. Other tracked dates for{" "}
+                      {heroSearchResult.originCity} to{" "}
+                      {heroSearchResult.destinationCity}:
+                    </p>
+                  ) : (
+                    <p className="text-sm text-[#F6F1E9]">
+                      We are not tracking{" "}
+                      <span className="font-semibold">
+                        {heroSearchResult.originCity} ({heroSearchResult.origin})
+                      </span>{" "}
+                      to{" "}
+                      <span className="font-semibold">
+                        {heroSearchResult.destinationCity} (
+                        {heroSearchResult.destination})
+                      </span>
+                      {heroSearchResult.departDate ? (
+                        <>
+                          {" "}
+                          on{" "}
+                          <span className="font-semibold text-[#E6C999]">
+                            {formatDisplayDate(heroSearchResult.departDate)}
+                          </span>
+                        </>
+                      ) : null}{" "}
+                      yet.
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setHeroSearchResult(null)}
+                  aria-label="Close search results"
+                  className="rounded-lg p-1 text-[#A89C8E] hover:bg-[#221B15] hover:text-[#F6F1E9] transition-colors shrink-0"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {heroSearchResult.matchingRoutes.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {heroSearchResult.matchingRoutes.map((r) => {
+                    const rm = metricsByRouteId.get(r.routeId);
+                    const rCurr = r.currency || "INR";
+                    const rPrice =
+                      r.currentPriceLocal ??
+                      rm?.currentBestInterval?.priceLocal ??
+                      rm?.currentPriceInr ??
+                      r.slot5TypicalLocal ??
+                      r.slot5TypicalInr;
+                    const rVerdict = computePriceVerdict(
+                      rPrice,
+                      r.slot5LowLocal ?? r.slot5LowInr,
+                      r.slot5HighLocal ?? r.slot5HighInr
+                    );
+                    return (
+                      <Link
+                        key={r.routeId}
+                        href={`/route/${r.slug}`}
+                        className="group flex items-center justify-between gap-3 rounded-xl border border-[#E8D6B3]/[0.12] bg-[#120D0A] hover:border-[#E6C999]/40 hover:bg-[#1B1510] px-3.5 py-3 transition-colors min-w-0"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#F6F1E9] group-hover:text-[#E6C999] tabular-nums transition-colors">
+                            {formatDisplayDate(r.departDate)}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[#A89C8E] truncate">
+                            {formatStopsLabel(r.stopsBucket)}
+                          </div>
+                        </div>
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          <span className="text-xs font-semibold tabular-nums text-[#F6F1E9]">
+                            {formatRouteFare(rPrice, rCurr)}
+                          </span>
+                          <VerdictPill
+                            label={rVerdict.label}
+                            tone={rVerdict.tone}
+                          />
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+
+              {heroSearchResult.kind === "multiple" ? (
+                <div className="pt-1 flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openAddModal({
+                        origin: heroSearchResult.origin,
+                        destination: heroSearchResult.destination,
+                      })
+                    }
+                    className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full border border-[#E6C999]/30 bg-[#1E1712] hover:border-[#E6C999]/55 px-4 text-xs font-medium text-[#E6C999] transition-colors"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Track another date</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="pt-1 flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openAddModal({
+                        origin: heroSearchResult.origin,
+                        destination: heroSearchResult.destination,
+                        ...(heroSearchResult.departDate
+                          ? { departDate: heroSearchResult.departDate }
+                          : {}),
+                      })
+                    }
+                    className="btn-champagne inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-5 text-xs font-semibold whitespace-nowrap"
+                  >
+                    <Plus className="h-3.5 w-3.5 stroke-[2.4]" />
+                    <span>Track this flight</span>
+                  </button>
+
+                  <a
+                    href={heroSearchResult.googleFlightsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full border border-[#E6C999]/25 bg-[#19130E] hover:border-[#E6C999]/50 hover:text-[#F6F1E9] px-5 text-xs font-medium text-[#E6C999] transition-colors whitespace-nowrap"
+                  >
+                    <span>Check on Google Flights</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* 3-Column Hero Sparkline / Regional Ready Strip */}
