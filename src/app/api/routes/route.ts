@@ -76,7 +76,8 @@ function enrichRoutesWithStats(
   routes: TrackedRoute[],
   intervals: PriceInterval[],
   lastCheckedByRouteId?: Map<string, string | null>,
-  summaryMode = false
+  summaryMode = false,
+  totalCountByRouteId?: Map<string, number>
 ): TrackedRoute[] {
   const byRoute = new Map<string, PriceInterval[]>();
   for (const iv of intervals) {
@@ -143,7 +144,7 @@ function enrichRoutesWithStats(
       currentBestFlightNumbers: best ? best.flightNumbers : null,
       currentBestStops: best ? best.stops : null,
       pctVsTypical,
-      intervalCount: list.length,
+      intervalCount: totalCountByRouteId?.get(route.routeId) ?? list.length,
     };
 
     if (summaryMode) {
@@ -163,6 +164,7 @@ export async function GET(request: NextRequest) {
   const isSummary = view === "summary" || sp.get("summary") === "1";
   const slugFilter = sp.get("slug")?.trim().toLowerCase() ?? "";
   const posFilter = sp.get("pos")?.trim().toUpperCase().slice(0, 2) ?? "";
+  const isFresh = sp.get("fresh") === "1";
 
   const sql = getSql();
   if (!sql) {
@@ -212,7 +214,7 @@ export async function GET(request: NextRequest) {
   try {
     await ensureDatabaseReady();
 
-    // Slim summary mode: skips poll_runs and slot5_history JSONB, returns <=24 sparkline points/route
+    // Slim summary mode: excludes large JSONB columns and uses a window query for <=24 sparkline points/route
     if (isSummary) {
       const [routeRows, intervalRows] = await Promise.all([
         sql`
@@ -239,24 +241,54 @@ export async function GET(request: NextRequest) {
           ORDER BY created_at DESC
         `,
         sql`
+          WITH ranked AS (
+            SELECT
+              interval_id,
+              route_id,
+              itinerary_rank,
+              airline_code,
+              flight_numbers,
+              stops,
+              duration_min,
+              price_inr,
+              price_local,
+              currency,
+              source_layer,
+              is_verified,
+              valid_from,
+              valid_to,
+              days_to_depart,
+              ROW_NUMBER() OVER (PARTITION BY route_id ORDER BY valid_from DESC) AS rn_desc,
+              ROW_NUMBER() OVER (PARTITION BY route_id ORDER BY price_inr ASC, valid_from DESC) AS rn_low,
+              ROW_NUMBER() OVER (PARTITION BY route_id ORDER BY price_inr DESC, valid_from DESC) AS rn_high
+            FROM price_intervals
+          ),
+          totals AS (
+            SELECT route_id, COUNT(*)::int AS total_count
+            FROM price_intervals
+            GROUP BY route_id
+          )
           SELECT
-            interval_id,
-            route_id,
-            itinerary_rank,
-            airline_code,
-            flight_numbers,
-            stops,
-            duration_min,
-            price_inr,
-            price_local,
-            currency,
-            source_layer,
-            is_verified,
-            valid_from,
-            valid_to,
-            days_to_depart
-          FROM price_intervals
-          ORDER BY valid_from ASC
+            r.interval_id,
+            r.route_id,
+            r.itinerary_rank,
+            r.airline_code,
+            r.flight_numbers,
+            r.stops,
+            r.duration_min,
+            r.price_inr,
+            r.price_local,
+            r.currency,
+            r.source_layer,
+            r.is_verified,
+            r.valid_from,
+            r.valid_to,
+            r.days_to_depart,
+            t.total_count
+          FROM ranked r
+          JOIN totals t ON t.route_id = r.route_id
+          WHERE r.rn_desc <= 24 OR r.rn_low = 1 OR r.rn_high = 1 OR r.valid_to IS NULL
+          ORDER BY r.valid_from ASC
         `,
       ]);
 
@@ -272,14 +304,21 @@ export async function GET(request: NextRequest) {
         );
       }
 
-      const intervals = intervalRows.map((row) =>
-        mapIntervalRow(row as Record<string, unknown>)
-      );
+      const totalCountByRouteId = new Map<string, number>();
+      const intervals = intervalRows.map((row) => {
+        const rec = row as Record<string, unknown>;
+        const rid = String(rec.route_id ?? "");
+        if (rid && !totalCountByRouteId.has(rid)) {
+          totalCountByRouteId.set(rid, Number(rec.total_count ?? 0));
+        }
+        return mapIntervalRow(rec);
+      });
       const routes = enrichRoutesWithStats(
         rawRoutes,
         intervals,
         lastCheckedByRouteId,
-        true
+        true,
+        totalCountByRouteId
       );
 
       return NextResponse.json(
@@ -290,19 +329,33 @@ export async function GET(request: NextRequest) {
         },
         {
           headers: {
-            "Cache-Control": "public, s-maxage=15, stale-while-revalidate=60",
+            "Cache-Control": isFresh
+              ? "no-store"
+              : "public, s-maxage=30, stale-while-revalidate=120",
           },
         }
       );
     }
 
-    // Single-route detail mode: fetches full interval history ONLY for the requested slug
+    // Single-route detail mode: narrow indexed SQL lookup for the requested slug only
     if (slugFilter) {
-      const routeRows = await sql`
-        SELECT *
-        FROM tracked_routes
-        ORDER BY created_at DESC
-      `;
+      const parsedSlug = /^([a-z]{3})-([a-z]{3})-(\d{4}-\d{2}-\d{2})$/.exec(
+        slugFilter
+      );
+      const routeRows = parsedSlug
+        ? await sql`
+            SELECT *
+            FROM tracked_routes
+            WHERE UPPER(origin) = ${parsedSlug[1].toUpperCase()}
+              AND UPPER(destination) = ${parsedSlug[2].toUpperCase()}
+              AND depart_date = ${parsedSlug[3]}
+            ORDER BY created_at DESC
+          `
+        : await sql`
+            SELECT *
+            FROM tracked_routes
+            ORDER BY created_at DESC
+          `;
 
       const slugMatches = routeRows.filter((row) => {
         const mapped = mapRouteRow(row as Record<string, unknown>);
@@ -360,7 +413,13 @@ export async function GET(request: NextRequest) {
           routes,
           intervals,
         },
-        { headers: { "Cache-Control": "no-store" } }
+        {
+          headers: {
+            "Cache-Control": isFresh
+              ? "no-store"
+              : "public, s-maxage=20, stale-while-revalidate=120",
+          },
+        }
       );
     }
 
@@ -496,38 +555,38 @@ export async function POST(request: Request) {
 
     // Lightweight per-IP rate limit (max 6 new routes/hour) reusing subscription_rate_events
     const ipHash = sha256Hex(`route-ip:${getClientIp(request)}`);
-    const existingRouteRows = await sql`
-      SELECT route_id
-      FROM tracked_routes
-      WHERE origin = ${origin}
-        AND destination = ${destination}
-        AND depart_date = ${departDate}
-        AND return_date IS NULL
-        AND cabin = ${"ECONOMY"}
-        AND stops_bucket = ${stopsBucket}
-        AND currency = ${currency}
-        AND pos_country = ${posCountry}
-      LIMIT 1
-    `;
-    const isNewRoute = existingRouteRows.length === 0;
-
-    if (isNewRoute) {
-      const rateRows = await sql`
+    const [existingRouteRows, rateRows] = await Promise.all([
+      sql`
+        SELECT route_id
+        FROM tracked_routes
+        WHERE origin = ${origin}
+          AND destination = ${destination}
+          AND depart_date = ${departDate}
+          AND return_date IS NULL
+          AND cabin = ${"ECONOMY"}
+          AND stops_bucket = ${stopsBucket}
+          AND currency = ${currency}
+          AND pos_country = ${posCountry}
+        LIMIT 1
+      `,
+      sql`
         SELECT COUNT(*)::int AS count
         FROM subscription_rate_events
         WHERE ip_hash = ${ipHash}
           AND created_at >= NOW() - INTERVAL '1 hour'
-      `;
-      if (Number(rateRows[0]?.count ?? 0) >= 6) {
-        return NextResponse.json(
-          {
-            ok: false,
-            error:
-              "Rate limit reached: you can add up to 6 new routes per hour. Please try again later.",
-          },
-          { status: 429, headers: { "Cache-Control": "no-store" } }
-        );
-      }
+      `,
+    ]);
+    const isNewRoute = existingRouteRows.length === 0;
+
+    if (isNewRoute && Number(rateRows[0]?.count ?? 0) >= 6) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Rate limit reached: you can add up to 6 new routes per hour. Please try again later.",
+        },
+        { status: 429, headers: { "Cache-Control": "no-store" } }
+      );
     }
 
     const routeIdToInsert =
@@ -615,22 +674,23 @@ export async function POST(request: Request) {
 
     const routeRow = upsertedRows[0] as Record<string, unknown>;
     const hydratedRoute = mapRouteRow(routeRow);
-    if (isNewRoute) {
-      const rlId = `rrl_${crypto.randomBytes(8).toString("hex")}`;
-      await sql`
-        INSERT INTO subscription_rate_events (id, ip_hash, email_hash, created_at)
-        VALUES (${rlId}, ${ipHash}, ${sha256Hex(`route:${hydratedRoute.routeId}`)}, NOW())
-      `;
-    }
     const routePairById = new Map<string, string>([
       [hydratedRoute.routeId, `${origin}-${destination}`],
     ]);
 
-    const existingIntervals = await sql`
-      SELECT COUNT(*)::int AS count
-      FROM price_intervals
-      WHERE route_id = ${hydratedRoute.routeId}
-    `;
+    const [, existingIntervals] = await Promise.all([
+      isNewRoute
+        ? sql`
+            INSERT INTO subscription_rate_events (id, ip_hash, email_hash, created_at)
+            VALUES (${`rrl_${crypto.randomBytes(8).toString("hex")}`}, ${ipHash}, ${sha256Hex(`route:${hydratedRoute.routeId}`)}, NOW())
+          `
+        : Promise.resolve([]),
+      sql`
+        SELECT COUNT(*)::int AS count
+        FROM price_intervals
+        WHERE route_id = ${hydratedRoute.routeId}
+      `,
+    ]);
     const intervalCount = Number(existingIntervals[0]?.count ?? 0);
 
     let insertedPollRun: PollRun | null = null;

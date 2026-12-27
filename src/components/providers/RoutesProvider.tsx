@@ -200,9 +200,12 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
 
     const promise = (async () => {
       try {
-        const res = await fetch("/api/routes?view=summary", {
-          cache: force ? "no-store" : "default",
-        });
+        const res = await fetch(
+          force ? "/api/routes?view=summary&fresh=1" : "/api/routes?view=summary",
+          {
+            cache: force ? "no-store" : "default",
+          }
+        );
         if (!res.ok) return;
         const data = (await res.json()) as RoutesApiGetResponse;
 
@@ -295,11 +298,12 @@ export function RoutesProvider({ children }: { children: React.ReactNode }) {
       const query = posCountry
         ? `slug=${encodeURIComponent(normalized)}&pos=${encodeURIComponent(posCountry.toUpperCase())}`
         : `slug=${encodeURIComponent(normalized)}`;
+      const freshQuery = force ? `${query}&fresh=1` : query;
       const promise = (async () => {
         try {
           const res = await fetch(
-            `/api/routes?${query}`,
-            { cache: "no-store" }
+            `/api/routes?${freshQuery}`,
+            { cache: force ? "no-store" : "default" }
           );
           if (!res.ok) return;
           const data = (await res.json()) as RoutesApiGetResponse;

@@ -240,7 +240,33 @@ export function mapPollRunRow(
   };
 }
 
-async function createSchema(sql: NeonSqlClient): Promise<void> {
+export const CURRENT_SCHEMA_VERSION = 32;
+
+async function createSchema(sql: NeonSqlClient): Promise<boolean> {
+  // Fast-path: 1 DB round-trip when schema is already at CURRENT_SCHEMA_VERSION
+  try {
+    const metaRows = await sql`
+      SELECT version
+      FROM app_schema_meta
+      WHERE key = 'core'
+      LIMIT 1
+    `;
+    const version = Number(metaRows[0]?.version ?? 0);
+    if (Number.isFinite(version) && version >= CURRENT_SCHEMA_VERSION) {
+      return true;
+    }
+  } catch {
+    // app_schema_meta does not exist yet on first run
+  }
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS app_schema_meta (
+      key TEXT PRIMARY KEY,
+      version INTEGER NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `;
+
   // 1. tracked_routes
   await sql`
     CREATE TABLE IF NOT EXISTS tracked_routes (
@@ -504,6 +530,34 @@ async function createSchema(sql: NeonSqlClient): Promise<void> {
       AND last_alerted_price_inr IS NOT NULL
       AND currency = 'INR'
   `;
+
+  // 10. Idempotent Pass 32 self-serve email data deletion requests
+  await sql`
+    CREATE TABLE IF NOT EXISTS data_deletion_requests (
+      id BIGSERIAL PRIMARY KEY,
+      email TEXT NOT NULL,
+      token TEXT NOT NULL UNIQUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      expires_at TIMESTAMPTZ NOT NULL,
+      used_at TIMESTAMPTZ
+    )
+  `;
+
+  await sql`
+    CREATE INDEX IF NOT EXISTS idx_data_deletion_expires
+    ON data_deletion_requests (expires_at)
+  `;
+
+  await sql`
+    INSERT INTO app_schema_meta (key, version, updated_at)
+    VALUES ('core', ${CURRENT_SCHEMA_VERSION}, NOW())
+    ON CONFLICT (key)
+    DO UPDATE SET
+      version = GREATEST(app_schema_meta.version, EXCLUDED.version),
+      updated_at = NOW()
+  `;
+
+  return false;
 }
 
 async function seedIfEmpty(sql: NeonSqlClient): Promise<void> {
@@ -644,8 +698,10 @@ export async function ensureDatabaseReady(): Promise<boolean> {
   if (!globalForAviaDb.__aviaBootstrapPromise) {
     globalForAviaDb.__aviaBootstrapPromise = (async () => {
       try {
-        await createSchema(sql);
-        await seedIfEmpty(sql);
+        const alreadyCurrent = await createSchema(sql);
+        if (!alreadyCurrent) {
+          await seedIfEmpty(sql);
+        }
         return true;
       } catch (err) {
         globalForAviaDb.__aviaBootstrapPromise = null;

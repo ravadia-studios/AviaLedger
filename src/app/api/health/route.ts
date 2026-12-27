@@ -53,12 +53,48 @@ export async function GET(request: NextRequest) {
 
   try {
     await ensureDatabaseReady();
-    await sql`SELECT 1 AS ok`;
+    const wantDetail = request.nextUrl.searchParams.get("detail") === "1";
 
-    const [intervalsCountRows, pollsCountRows] = await Promise.all([
-      sql`SELECT COUNT(*)::int AS count FROM price_intervals`,
-      sql`SELECT COUNT(*)::int AS count FROM poll_runs`,
-    ]);
+    const [intervalsCountRows, pollsCountRows, recentPollRows, activeFareRows] =
+      await Promise.all([
+        sql`SELECT COUNT(*)::int AS count FROM price_intervals`,
+        sql`SELECT COUNT(*)::int AS count FROM poll_runs`,
+        wantDetail
+          ? sql`
+              SELECT
+                tr.origin,
+                tr.destination,
+                tr.depart_date,
+                pr.status,
+                pr.latency_ms,
+                pr.polled_at
+              FROM poll_runs pr
+              JOIN tracked_routes tr ON tr.route_id = pr.route_id
+              ORDER BY pr.polled_at DESC
+              LIMIT 6
+            `
+          : Promise.resolve([]),
+        wantDetail
+          ? sql`
+              SELECT DISTINCT ON (tr.route_id)
+                tr.origin,
+                tr.destination,
+                tr.depart_date,
+                pi.price_inr,
+                pi.airline_code,
+                pi.stops,
+                pi.source_layer,
+                pi.valid_from
+              FROM tracked_routes tr
+              JOIN price_intervals pi
+                ON pi.route_id = tr.route_id
+               AND pi.valid_to IS NULL
+              WHERE tr.subscriber_count > 0
+                AND tr.depart_date >= CURRENT_DATE
+              ORDER BY tr.route_id, pi.price_inr ASC, pi.valid_from DESC
+            `
+          : Promise.resolve([]),
+      ]);
 
     const payload: Record<string, unknown> = {
       ok: true,
@@ -70,41 +106,7 @@ export async function GET(request: NextRequest) {
       },
     };
 
-    if (request.nextUrl.searchParams.get("detail") === "1") {
-      const [recentPollRows, activeFareRows] = await Promise.all([
-        sql`
-          SELECT
-            tr.origin,
-            tr.destination,
-            tr.depart_date,
-            pr.status,
-            pr.latency_ms,
-            pr.polled_at
-          FROM poll_runs pr
-          JOIN tracked_routes tr ON tr.route_id = pr.route_id
-          ORDER BY pr.polled_at DESC
-          LIMIT 6
-        `,
-        sql`
-          SELECT DISTINCT ON (tr.route_id)
-            tr.origin,
-            tr.destination,
-            tr.depart_date,
-            pi.price_inr,
-            pi.airline_code,
-            pi.stops,
-            pi.source_layer,
-            pi.valid_from
-          FROM tracked_routes tr
-          JOIN price_intervals pi
-            ON pi.route_id = tr.route_id
-           AND pi.valid_to IS NULL
-          WHERE tr.subscriber_count > 0
-            AND tr.depart_date >= CURRENT_DATE
-          ORDER BY tr.route_id, pi.price_inr ASC, pi.valid_from DESC
-        `,
-      ]);
-
+    if (wantDetail) {
       payload.recentPolls = recentPollRows.map((row) => ({
         route: `${String(row.origin).trim().toUpperCase()}->${String(row.destination).trim().toUpperCase()}`,
         departDate: toDateOnly(row.depart_date),

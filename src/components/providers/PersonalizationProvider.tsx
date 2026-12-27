@@ -106,6 +106,7 @@ interface PersonalizationContextValue {
   formatDateTime: (iso: string | null | undefined) => string;
   copyWatchlistShareUrl: () => Promise<boolean>;
   showNotice: (message: string) => void;
+  clearAllLocalData: () => void;
 }
 
 const DEFAULT_PERSISTED: PersistedPersonalizationState = {
@@ -254,6 +255,7 @@ export function PersonalizationProvider({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(false);
+  const skipNextPersistRef = useRef(false);
 
   const showNotice = useCallback((message: string) => {
     setToastMsg(message);
@@ -277,6 +279,10 @@ export function PersonalizationProvider({
   // Persist user state after initial hydration
   useEffect(() => {
     if (!mountedRef.current) return;
+    if (skipNextPersistRef.current) {
+      skipNextPersistRef.current = false;
+      return;
+    }
     writePersistedState({
       watchedSlugs,
       personalTargets,
@@ -358,7 +364,10 @@ export function PersonalizationProvider({
           const url = hasCountryPreview
             ? `/api/geo?country=${encodeURIComponent(countryParam)}`
             : "/api/geo";
-          const res = await fetch(url, { cache: "no-store" });
+          const res = await fetch(url, {
+            cache: "no-store",
+            signal: AbortSignal.timeout(3000),
+          });
           if (!res.ok) return;
           const profile = (await res.json()) as RegionProfile;
           if (profile?.country && profile?.currency && profile?.timezone) {
@@ -397,7 +406,10 @@ export function PersonalizationProvider({
           // ignore
         }
         try {
-          const res = await fetch("/api/fx", { cache: "default" });
+          const res = await fetch("/api/fx", {
+            cache: "default",
+            signal: AbortSignal.timeout(3000),
+          });
           if (!res.ok) return;
           const json = (await res.json()) as {
             rates?: Record<SupportedCurrency, number>;
@@ -530,6 +542,34 @@ export function PersonalizationProvider({
       `Using auto-detected region: ${detectedProfile.countryName} (${detectedProfile.currency})`
     );
   }, [detectedProfile.countryName, detectedProfile.currency, showNotice]);
+
+  const clearAllLocalData = useCallback(() => {
+    skipNextPersistRef.current = true;
+    setQueryPreviewActive(false);
+    setWatchedSlugs([]);
+    setPersonalTargets({});
+    setRegionOverride(null);
+    setViewScopeState("all");
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+      window.localStorage.removeItem("al_guide_seen");
+      window.localStorage.removeItem("al_checkout_notice_seen");
+    } catch {
+      // Ignore storage restrictions
+    }
+    try {
+      window.sessionStorage.removeItem("al_intro_seen");
+      window.sessionStorage.removeItem(GEO_CACHE_KEY);
+      window.sessionStorage.removeItem(FX_CACHE_KEY);
+    } catch {
+      // Ignore storage restrictions
+    }
+    try {
+      document.cookie = "al_intro_seen=; path=/; max-age=0; SameSite=Lax";
+    } catch {
+      // Ignore cookie restrictions
+    }
+  }, []);
 
   // Active region: ?country= preview takes priority during preview session, otherwise user override, otherwise detected geo
   const effectiveRegion = useMemo(() => {
@@ -686,6 +726,7 @@ export function PersonalizationProvider({
       formatDateTime,
       copyWatchlistShareUrl,
       showNotice,
+      clearAllLocalData,
     }),
     [
       hasHydrated,
@@ -716,6 +757,7 @@ export function PersonalizationProvider({
       formatDateTime,
       copyWatchlistShareUrl,
       showNotice,
+      clearAllLocalData,
     ]
   );
 

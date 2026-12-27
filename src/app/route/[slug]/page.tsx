@@ -70,6 +70,9 @@ export default function RouteDetailPage() {
     intervalsByRouteId,
     metricsByRouteId,
     loadRouteDetail,
+    loadedDetailSlugs,
+    hasFullIntervals,
+    isHydrating,
     referenceNowIso,
   } = useRoutes();
   const {
@@ -121,6 +124,8 @@ export default function RouteDetailPage() {
   };
 
   const route = getRouteBySlug(slug);
+  const isDetailReady =
+    hasFullIntervals || loadedDetailSlugs.has(slug.trim().toLowerCase());
   const intervals = useMemo(
     () => (route ? intervalsByRouteId.get(route.routeId) ?? [] : []),
     [route, intervalsByRouteId]
@@ -184,6 +189,25 @@ export default function RouteDetailPage() {
   }, [intervals]);
 
   if (!route || !metrics) {
+    if (isHydrating) {
+      return (
+        <div className="space-y-6">
+          <div className="glass-panel rounded-3xl p-6 sm:p-7 space-y-3">
+            <div className="shimmer-bar h-4 w-24 rounded-full" />
+            <div className="shimmer-bar h-10 w-56 rounded-xl" />
+            <div className="shimmer-bar h-4 w-72 rounded-lg" />
+          </div>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {[0, 1, 2, 3].map((k) => (
+              <div key={k} className="glass-panel rounded-2xl p-5 space-y-2">
+                <div className="shimmer-bar h-3 w-20 rounded" />
+                <div className="shimmer-bar h-7 w-28 rounded-lg" />
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="glass-panel rounded-2xl p-10 text-center space-y-4">
         <h1 className="font-editorial text-2xl font-semibold text-[#F6F1E9]">
@@ -450,12 +474,18 @@ export default function RouteDetailPage() {
             </p>
           </div>
           <div className="flex-1">
-            <PriceStepChart
-              route={route}
-              intervals={intervals}
-              anomalies={metrics.anomalies}
-              referenceNowIso={referenceNowIso}
-            />
+            {!isDetailReady && intervals.length === 0 ? (
+              <div className="w-full h-[320px] sm:h-[360px] rounded-xl border border-[#E8D6B3]/[0.08] bg-[#120D0A]/70 flex items-center justify-center text-xs text-[#A89C8E]">
+                Loading full price history...
+              </div>
+            ) : (
+              <PriceStepChart
+                route={route}
+                intervals={intervals}
+                anomalies={metrics.anomalies}
+                referenceNowIso={referenceNowIso}
+              />
+            )}
           </div>
         </div>
 
@@ -473,16 +503,24 @@ export default function RouteDetailPage() {
 
       {/* Full Daily Flights Schedule & Time-Slot Filters */}
       <RevealOnScroll>
-        <DailyFlightsList
-          origin={route.origin}
-          destination={route.destination}
-          departDate={route.departDate}
-          routeCurrency={routeCurrency}
-          flights={route.latestFlights ?? []}
-          updatedAt={route.latestFlightsUpdatedAt}
-          fallbackIntervals={intervals}
-          onAlertForWindow={handleAlertForWindow}
-        />
+        {!isDetailReady && (route.latestFlights?.length ?? 0) === 0 ? (
+          <section className="glass-panel rounded-2xl p-5 space-y-3">
+            <div className="shimmer-bar h-5 w-48 rounded-lg" />
+            <div className="shimmer-bar h-14 w-full rounded-xl" />
+            <div className="shimmer-bar h-14 w-full rounded-xl" />
+          </section>
+        ) : (
+          <DailyFlightsList
+            origin={route.origin}
+            destination={route.destination}
+            departDate={route.departDate}
+            routeCurrency={routeCurrency}
+            flights={route.latestFlights ?? []}
+            updatedAt={route.latestFlightsUpdatedAt}
+            fallbackIntervals={intervals}
+            onAlertForWindow={handleAlertForWindow}
+          />
+        )}
       </RevealOnScroll>
 
       {/* Deduplicated Price History Log */}

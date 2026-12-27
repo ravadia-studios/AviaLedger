@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { PrivacyDataControls } from "@/components/privacy/PrivacyDataControls";
 import { CONTACT_EMAIL, PUBLISHER_NAME, SITE_NAME, SITE_URL } from "@/lib/site";
 
 const DESC =
@@ -271,6 +272,17 @@ export default function PrivacyPolicyPage() {
             <strong className="text-[#F6F1E9]">7 days</strong> and resolve them
             within <strong className="text-[#F6F1E9]">30 days</strong>.
           </p>
+        </section>
+
+        <section className="space-y-3 pt-2 border-t border-[#E8D6B3]/[0.09]">
+          <h2 className="font-editorial text-2xl font-semibold text-[#F6F1E9]">
+            7. Manage or Delete Your Data
+          </h2>
+          <p className="text-[#A89C8E]">
+            You can clear what is saved in this browser right away, or request a
+            one-time link to permanently delete your email alerts and history.
+          </p>
+          <PrivacyDataControls />
         </section>
       </div>
 
